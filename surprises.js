@@ -1,4 +1,4 @@
-// Little surprises: a bunny hopping through, a frog in the pond, rainbows, golden flowers.
+// Little surprises: a bunny family hopping through, a frog in the pond, rainbows, golden flowers.
 import * as THREE from './vendor/three.module.js';
 import { groundHeight, POND } from './world.js';
 import { mergeColored, M, clamp, easeInOut } from './util.js';
@@ -6,6 +6,7 @@ import { mergeColored, M, clamp, easeInOut } from './util.js';
 const SPHERE = new THREE.SphereGeometry(1, 16, 12);
 const WORDS = {
   bunny:   { da: 'kanin',   en: 'bunny',   swatch: '#ffb3cf', icon: '\u{1F430}' },
+  bunnies: { da: 'kaniner', en: 'bunnies', swatch: '#ffb3cf', icon: '\u{1F430}' },
   frog:    { da: 'frø',     en: 'frog',    swatch: '#6fd36a', icon: '\u{1F438}' },
   rainbow: { da: 'regnbue', en: 'rainbow', swatch: '#b48cff', icon: '\u{1F308}' },
 };
@@ -13,12 +14,17 @@ const flat = (v) => Math.hypot(v.x, v.z);
 const _v = new THREE.Vector3();
 const _c = new THREE.Color();
 const _a = new THREE.Vector3();
+const _l = new THREE.Vector3();
 
 // ---------- bunny ----------
+// A mum leads; babies (with a leader set) hop along in a line behind her.
 class Bunny {
-  constructor() {
+  constructor(furHex = '#f6ece4', shadeHex = '#e6d3c6', size = 1.25, leader = null, gap = 0) {
     this.group = new THREE.Group();
-    const fur = new THREE.Color('#f6ece4'), shade = new THREE.Color('#e6d3c6'), pink = new THREE.Color('#ffaec9');
+    this.size = size;
+    this.leader = leader;
+    this.gap = gap;
+    const fur = new THREE.Color(furHex), shade = new THREE.Color(shadeHex), pink = new THREE.Color('#ffaec9');
     const dark = new THREE.Color('#3a2b40'), white = new THREE.Color('#ffffff');
     const furGrad = (v) => _c.copy(shade).lerp(fur, clamp(v.y * 0.5 + 0.6, 0, 1));
     this.body = new THREE.Group();
@@ -55,10 +61,10 @@ class Bunny {
       this.body.add(pivot);
       this.ears.push([pivot, s]);
     }
-    this.group.scale.setScalar(1.25);
+    this.group.scale.setScalar(size);
     this.group.visible = false;
     this.state = 'away';
-    this.wait = 25;          // seconds of play before the first visit
+    this.wait = 15;          // seconds of play before the first visit
     this.pos = new THREE.Vector3();
     this.from = new THREE.Vector3();
     this.to = new THREE.Vector3();
@@ -81,7 +87,43 @@ class Bunny {
     this.hops = 0;
     this.startHop();
     this.group.visible = true;
-    this.group.scale.setScalar(1.25);
+    this.group.scale.setScalar(this.size);
+  }
+
+  // A baby joins in, in its place in the line behind mum.
+  tagAlong(delay) {
+    const L = this.leader;
+    this.slot(this.pos);
+    this.pos.y = groundHeight(this.pos.x, this.pos.z);
+    this.heading = L.heading;
+    this.met = false;
+    this.delay = delay;
+    this.state = 'sit'; this.stateT = 0; this.sitFor = 0.2;
+    this.group.visible = true;
+    this.group.scale.setScalar(this.size);
+  }
+
+  // where this baby should be: a little way behind mum, in the direction she came from
+  slot(out) {
+    const L = this.leader;
+    const sx = Math.sin(L.heading), sz = Math.cos(L.heading);
+    return out.set(L.pos.x - sx * this.gap + sz * this.side, 0, L.pos.z - sz * this.gap - sx * this.side);
+  }
+
+  // what a baby does next, after a hop or while sitting
+  followNext(toLady, onMeet) {
+    const L = this.leader;
+    if (L.state === 'leave' || L.state === 'away') { this.state = 'leave'; this.stateT = 0; return; }
+    if (!this.met && L.met && (L.state !== 'greet' || L.stateT > this.delay)) {
+      this.state = 'greet'; this.stateT = 0;
+      this.heading = Math.atan2(toLady.x, toLady.z);
+      this.met = true;
+      onMeet(this.pos, true);
+      return;
+    }
+    const target = this.slot(_a);
+    if (Math.hypot(target.x - this.pos.x, target.z - this.pos.z) > 0.6) this.startHop(target);
+    else { this.state = 'sit'; this.stateT = 0; this.sitFor = 0.15; }
   }
 
   startHop(target = this.end) {
@@ -101,7 +143,7 @@ class Bunny {
     let lift = 0, tilt = 0, ear = 0;
     // the spot a few steps in front of the ladybug, where she can see the bunny
     const ahead = _a.set(lady.x + dir.x * 4.5 - dir.z * 1.8, 0, lady.z + dir.z * 4.5 + dir.x * 1.8);
-    const toLady = _v.set(lady.x - this.pos.x, 0, lady.z - this.pos.z);
+    const toLady = _l.set(lady.x - this.pos.x, 0, lady.z - this.pos.z);
     const near = Math.hypot(ahead.x - this.pos.x, ahead.z - this.pos.z);
 
     if (this.state === 'hop') {
@@ -114,7 +156,8 @@ class Bunny {
       ear = -0.5 * Math.sin(k * Math.PI);
       if (this.hopT >= 0.6) {
         this.hops++;
-        if (!this.met && near < 2.5 && lady.y - groundHeight(lady.x, lady.z) < 7) {
+        if (this.leader) this.followNext(toLady, onMeet);
+        else if (!this.met && near < 2.5 && lady.y - groundHeight(lady.x, lady.z) < 7) {
           this.state = 'greet'; this.stateT = 0;
           this.heading = Math.atan2(toLady.x, toLady.z);
           this.met = true;
@@ -129,21 +172,21 @@ class Bunny {
       }
     } else if (this.state === 'sit') {
       ear = Math.sin(t * 9) * 0.15 * (Math.sin(t * 1.7) > 0.3 ? 1 : 0);
-      if (this.stateT > this.sitFor) this.startHop();
+      if (this.stateT > this.sitFor) { if (this.leader) this.followNext(toLady, onMeet); else this.startHop(); }
     } else if (this.state === 'greet') {
       // a happy twirl-jump, then a wiggle of the ears
       const k = Math.min(1, this.stateT / 0.9);
       lift = Math.sin(k * Math.PI) * 1.3;
       this.group.rotation.y = this.heading + easeInOut(k) * Math.PI * 2;
       ear = this.stateT < 0.9 ? -0.7 * Math.sin(k * Math.PI) : Math.sin(this.stateT * 14) * 0.35;
-      if (this.stateT > 2.6) this.startHop();
+      if (this.stateT > 2.6) { if (this.leader) this.followNext(toLady, onMeet); else this.startHop(); }
     } else if (this.state === 'leave') {
       const k = Math.min(1, this.stateT / 0.5);
-      this.group.scale.setScalar(1.25 * (1 - easeInOut(k)) + 0.001);
+      this.group.scale.setScalar(this.size * (1 - easeInOut(k)) + 0.001);
       if (k >= 1) {
         this.state = 'away';
         this.group.visible = false;
-        this.wait = 40 + Math.random() * 30;
+        this.wait = 25 + Math.random() * 20;
       }
     }
 
@@ -303,10 +346,17 @@ export class Surprises {
   constructor(scene, world, fx) {
     this.world = world;
     this.fx = fx;
+    // the bunny family: mum, and up to three babies in white, caramel and grey
     this.bunny = new Bunny();
+    this.babies = [
+      new Bunny('#ffffff', '#ece4ee', 0.75, this.bunny, 1.1),
+      new Bunny('#efd2b2', '#d8b38e', 0.7, this.bunny, 1.3),
+      new Bunny('#e2dce8', '#c6bccf', 0.65, this.bunny, 2.4),
+    ];
+    [-1.1, 1.1, 0].forEach((side, i) => { this.babies[i].side = side; }); // either side of mum, one behind
     this.frog = new Frog();
     this.rainbowArc = new Rainbow(scene);
-    scene.add(this.bunny.group, this.frog.group);
+    scene.add(this.bunny.group, this.frog.group, ...this.babies.map((b) => b.group));
     this.playT = 0;
     this.nextRainbow = 150 + Math.random() * 90;
     this.frogWordAt = -1e9;
@@ -337,17 +387,28 @@ export class Surprises {
     const b = this.bunny;
     if (b.state === 'away' && playing) {
       b.wait -= dt;
-      if (b.wait <= 0 && S.phase !== 'party') b.appear(S.rig, S.dir);
+      if (b.wait <= 0 && S.phase !== 'party') {
+        b.appear(S.rig, S.dir);
+        const n = 2 + (Math.random() < 0.5 ? 1 : 0); // two or three babies
+        this.babies.forEach((baby, i) => { if (i < n) baby.tagAlong(0.25 + i * 0.3); });
+        this.familySize = n + 1;
+      }
     }
     b.update(dt, t, S.lady, S.dir, (p) => {
-      S.hover = 3; // stop and say hello
+      S.hover = 3.6; // stop and say hello to the whole family
       sfx.boing();
       sfx.boing(0.35);
       sparkles.burst(_v.copy(p).add(new THREE.Vector3(0, 1, 0)), '#ffb3cf', 50, 2.4);
       this.fx.hearts.burst(_v.copy(p).add(new THREE.Vector3(0, 1.2, 0)), 12, 1.4, 1.2);
-      this.after(0.5, () => this.greet(WORDS.bunny, b.group.position.clone().add(new THREE.Vector3(0, 1.5, 0))));
+      this.after(0.5, () => this.greet(this.familySize > 1 ? WORDS.bunnies : WORDS.bunny, b.group.position.clone().add(new THREE.Vector3(0, 1.5, 0))));
     });
 
+    for (const baby of this.babies) {
+      baby.update(dt, t, S.lady, S.dir, (p) => {
+        sfx.boing();
+        this.fx.hearts.burst(_v.copy(p).add(new THREE.Vector3(0, 0.8, 0)), 6, 1.1, 0.9);
+      });
+    }
     S.lookAt = b.state === 'greet' ? b.group.position : null;
 
     // frog

@@ -344,6 +344,7 @@ export class Surprises {
       sfx.boing();
       sfx.boing(0.35);
       sparkles.burst(_v.copy(p).add(new THREE.Vector3(0, 1, 0)), '#ffb3cf', 50, 2.4);
+      this.fx.hearts.burst(_v.copy(p).add(new THREE.Vector3(0, 1.2, 0)), 12, 1.4, 1.2);
       this.after(0.5, () => this.greet(WORDS.bunny, b.group.position.clone().add(new THREE.Vector3(0, 1.5, 0))));
     });
 

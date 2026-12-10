@@ -150,3 +150,90 @@ export class Words {
     });
   }
 }
+
+// Little hearts that float up and fade: on pink flowers, when she flaps, at parties.
+function heartTexture(size = 64) {
+  const c = document.createElement('canvas');
+  c.width = c.height = size;
+  const g = c.getContext('2d');
+  g.scale(size / 64, size / 64);
+  g.beginPath();
+  g.moveTo(32, 56);
+  g.bezierCurveTo(6, 38, 2, 22, 12, 13);
+  g.bezierCurveTo(21, 5, 30, 10, 32, 18);
+  g.bezierCurveTo(34, 10, 43, 5, 52, 13);
+  g.bezierCurveTo(62, 22, 58, 38, 32, 56);
+  g.closePath();
+  g.fillStyle = '#ffffff';
+  g.fill();
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+const HEART_PINKS = ['#ff4f9e', '#ff7ab8', '#ff3d7f', '#ff9ccc', '#ff6fb1'].map((h) => new THREE.Color(h));
+
+export class Hearts {
+  constructor(scene, max = 240) {
+    this.max = max;
+    this.pos = new Float32Array(max * 3);
+    this.vel = new Float32Array(max * 3);
+    this.col = new Float32Array(max * 3);
+    this.alpha = new Float32Array(max);
+    this.size = new Float32Array(max);
+    this.life = new Float32Array(max);
+    this.base = new Float32Array(max);
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(this.pos, 3));
+    g.setAttribute('color', new THREE.BufferAttribute(this.col, 3));
+    g.setAttribute('alpha', new THREE.BufferAttribute(this.alpha, 1));
+    g.setAttribute('size', new THREE.BufferAttribute(this.size, 1));
+    this.material = new THREE.ShaderMaterial({
+      uniforms: { map: { value: heartTexture() }, scale: { value: 500 } },
+      vertexColors: true, transparent: true, depthWrite: false,
+      vertexShader: `attribute float alpha; attribute float size; uniform float scale; varying float vA; varying vec3 vC;
+        void main(){ vA = alpha; vC = color; vec4 mv = modelViewMatrix * vec4(position, 1.0);
+          gl_PointSize = size * scale / -mv.z; gl_Position = projectionMatrix * mv; }`,
+      fragmentShader: `uniform sampler2D map; varying float vA; varying vec3 vC;
+        void main(){ vec4 t = texture2D(map, vec2(gl_PointCoord.x, 1.0 - gl_PointCoord.y));
+          if (t.a * vA < 0.01) discard;
+          gl_FragColor = vec4(vC * t.rgb, t.a * vA);
+          #include <colorspace_fragment>
+        }`,
+    });
+    this.points = new THREE.Points(g, this.material);
+    this.points.frustumCulled = false;
+    this.points.renderOrder = 10;
+    scene.add(this.points);
+    this.next = 0;
+  }
+  burst(at, n = 10, speed = 1.2, big = 1) {
+    for (let i = 0; i < n; i++) {
+      const k = this.next; this.next = (this.next + 1) % this.max;
+      const a = Math.random() * Math.PI * 2, r = Math.random() * speed * 0.6;
+      this.pos.set([at.x, at.y, at.z], k * 3);
+      this.vel.set([Math.cos(a) * r, speed * (0.5 + Math.random() * 0.6), Math.sin(a) * r], k * 3);
+      HEART_PINKS[Math.floor(Math.random() * HEART_PINKS.length)].toArray(this.col, k * 3);
+      this.base[k] = (0.15 + Math.random() * 0.12) * big;
+      this.life[k] = 1;
+    }
+  }
+  // scale: pixels per world unit at distance 1 (drawing-buffer height / (2 tan(fov/2)))
+  update(dt, t, scale) {
+    this.material.uniforms.scale.value = scale;
+    for (let i = 0; i < this.max; i++) {
+      if (this.life[i] <= 0) { this.alpha[i] = 0; continue; }
+      this.life[i] -= dt / 2.4;
+      const k = i * 3;
+      this.vel[k] *= 1 - dt * 1.2; this.vel[k + 2] *= 1 - dt * 1.2;
+      this.vel[k + 1] = this.vel[k + 1] * (1 - dt * 0.8) + dt * 0.15;
+      this.pos[k] += (this.vel[k] + Math.sin(t * 3 + i) * 0.25) * dt;
+      this.pos[k + 1] += this.vel[k + 1] * dt;
+      this.pos[k + 2] += this.vel[k + 2] * dt;
+      const l = Math.max(0, this.life[i]), age = 1 - l;
+      this.alpha[i] = Math.min(1, l * 2.5);
+      this.size[i] = this.base[i] * Math.min(1, age * 8) * (1 + 0.08 * Math.sin(t * 9 + i));
+    }
+    const at = this.points.geometry.attributes;
+    at.position.needsUpdate = at.alpha.needsUpdate = at.size.needsUpdate = at.color.needsUpdate = true;
+  }
+}

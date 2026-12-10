@@ -4,7 +4,7 @@ import { World, groundHeight } from './world.js';
 import { Ladybug, SPOT_COUNT } from './ladybug.js';
 import { Sfx, sayColour } from './audio.js';
 import { HeadTracker, StereoRenderer } from './cardboard.js';
-import { Sparkles, Confetti, Words } from './effects.js';
+import { Sparkles, Confetti, Words, Hearts } from './effects.js';
 import { Surprises } from './surprises.js';
 import { clamp, easeInOut, glowTexture } from './util.js';
 
@@ -32,10 +32,11 @@ scene.add(shadow);
 const sparkles = new Sparkles(scene);
 const confetti = new Confetti(scene);
 const words = new Words(scene);
+const hearts = new Hearts(scene);
 const sfx = new Sfx();
 const head = new HeadTracker();
 const stereo = new StereoRenderer(renderer, { distort: !params.has('nodistort') });
-const surprises = new Surprises(scene, world, { sparkles, words, sfx, say: sayColour });
+const surprises = new Surprises(scene, world, { sparkles, words, sfx, hearts, say: sayColour });
 
 const S = {
   mode: 'menu',          // menu | flat | cardboard
@@ -57,6 +58,7 @@ const S = {
 const _v = new THREE.Vector3(), _v2 = new THREE.Vector3(), _q = new THREE.Quaternion(), _qi = new THREE.Quaternion(), _qd = new THREE.Quaternion();
 const _e = new THREE.Euler(0, 0, 0, 'YXZ');
 const FWD = new THREE.Vector3(0, 0, -1);
+const _px = new THREE.Vector2();
 
 function formulaLady(out) {
   out.copy(S.rig).addScaledVector(S.dir, FOLLOW).add(_v2.set(0, -0.75, 0));
@@ -79,6 +81,7 @@ const keys = new Set();
 function flap() {
   bug.flap();
   sfx.flap();
+  hearts.burst(_v.copy(S.lady).add(_v2.set(0, 0.2, 0)), 3, 0.9, 0.8);
 }
 
 canvas.addEventListener('pointerdown', (e) => {
@@ -188,6 +191,7 @@ function onPerch() {
   words.show(f.colour, _v.copy(S.perch).add(_v2.set(0, 0.7, 0)));
   setTimeout(() => sayColour(f.colour), 420);
   if (S.newVisit) f.visited = true;
+  if (f.spec.colour === 'pink') hearts.burst(_v.copy(S.perch).add(_v2.set(0, 0.3, 0)), 14, 1.3); // her favourite
   if (f.spec.colour === 'gold') {
     sfx.magic(0.3);
     sparkles.burst(S.perch, '#ffd23f', 120, 3.5);
@@ -346,6 +350,7 @@ function partyStep(t) {
     at(s, () => {
       const f = world.flowers[Math.floor(Math.random() * world.flowers.length)];
       sparkles.burst(f.landPoint(new THREE.Vector3()), f.colour.swatch, 50, 3);
+      hearts.burst(_v.copy(S.lady).add(_v2.set((Math.random() - 0.5) * 3, 0.5, (Math.random() - 0.5) * 3)), 6, 1.6, 1.3);
     });
   }
   at(7.4, () => {
@@ -473,6 +478,7 @@ function frame(dt) {
   sparkles.update(dt);
   confetti.update(dt, t);
   words.update(dt);
+  hearts.update(dt, t, renderer.getDrawingBufferSize(_px).y / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2)));
   if (S.mode === 'cardboard' && performance.now() - S.cardboardStart > BREAK_MINUTES * 60000) {
     toMenu();
     rest.hidden = false;

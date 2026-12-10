@@ -11,6 +11,7 @@ export const FLOWER_COLOURS = {
   orange: { da: 'orange',  en: 'orange', swatch: '#ff9a40', petal: '#ffa04d', tip: '#ffd3a6', deep: '#ff751f', center: '#ffd23f' },
   red:    { da: 'rød',     en: 'red',    swatch: '#ff4d5a', petal: '#ff5a64', tip: '#ffa3a8', deep: '#dc2840', center: '#ffd23f' },
   gold:   { da: 'guld',    en: 'gold',   swatch: '#ffc21f', petal: '#ffc93d', tip: '#fff1b0', deep: '#e39200', center: '#fff0a0' },
+  sunflower: { da: 'solsikke', en: 'sunflower', swatch: '#ffcf1f', petal: '#ffcf1f', tip: '#ffe66b', deep: '#f0a000', center: '#6b3c1c', icon: '\u{1F33B}' },
   blue:   { da: 'blå',     en: 'blue',   swatch: '#73a9ff', petal: '#80b4ff', tip: '#cfe2ff', deep: '#4c80ee', center: '#ffd23f' },
 };
 // Pink turns up most.
@@ -114,12 +115,38 @@ function dahliaHead(col, rnd) {
   return { geo: mergeColored(parts), land: new THREE.Vector3(0, 0.56, 0) };
 }
 
+// Sunflower: two rings of long golden petals round a big seedy middle.
+function sunflowerHead(col, rnd) {
+  const parts = [];
+  for (let layer = 0; layer < 2; layer++) {
+    const n = 22, len = layer ? 0.5 : 0.62, tilt = layer ? 0.24 : 0.08;
+    for (let i = 0; i < n; i++) {
+      const a = ((i + layer * 0.5) / n) * Math.PI * 2 + (rnd() - 0.5) * 0.06;
+      const m = new THREE.Matrix4()
+        .multiply(M(0, layer * 0.02, 0, 0, a, 0))
+        .multiply(M(0, 0, 0, -tilt, 0, 0))
+        .multiply(M(0, 0, 0.4 + len * 0.9, 0, 0, 0, 0.11, 0.03, len));
+      parts.push({ geo: DAISY_PETAL, matrix: m, color: gradient(col.deep, col.petal, col.tip) });
+    }
+  }
+  const dark = new THREE.Color('#4a2a12'), light = new THREE.Color('#8a5626');
+  parts.push({
+    geo: UNIT_SPHERE, matrix: M(0, 0.04, 0, 0, 0, 0, 0.5, 0.12, 0.5),
+    color: (v) => {
+      const r = Math.hypot(v.x, v.z);
+      return _c.copy(dark).lerp(light, 0.5 + 0.5 * Math.sin(Math.atan2(v.z, v.x) * 13 + r * 22) * Math.sin(r * 9));
+    },
+  });
+  return { geo: mergeColored(parts), land: new THREE.Vector3(0, 0.15, 0) };
+}
+
 const flowerMat = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
 const goldMat = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide, emissive: '#ffb000', emissiveIntensity: 0.35 });
 const greenMat = new THREE.MeshLambertMaterial({ vertexColors: true });
 const GLOW = glowTexture();
 
 export function randomSpec(rnd) {
+  if (rnd() < 0.14) return { type: 'sunflower', colour: 'sunflower', seed: Math.floor(rnd() * 1e9) };
   return {
     type: rnd() < 0.5 ? 'daisy' : 'dahlia',
     colour: COLOUR_BAG[Math.floor(rnd() * COLOUR_BAG.length)],
@@ -185,7 +212,9 @@ export class Flower {
     const rnd = rng(spec.seed);
     this.spec = spec;
     this.colour = FLOWER_COLOURS[spec.colour];
-    const built = spec.type === 'daisy' ? daisyHead(this.colour, rnd) : dahliaHead(this.colour, rnd);
+    const build = spec.type === 'daisy' ? daisyHead : spec.type === 'sunflower' ? sunflowerHead : dahliaHead;
+    const built = build(this.colour, rnd);
+    this.typeScale = spec.type === 'sunflower' ? 1.25 : 1; // sunflowers are big
     this.head = new THREE.Mesh(built.geo, spec.colour === 'gold' ? goldMat : flowerMat);
     this.landLocal = built.land;
     this.headPivot.add(this.head);
@@ -227,7 +256,7 @@ export class Flower {
     this.pop += dt;
     const popScale = 1 + 0.4 * Math.exp(-3.5 * this.pop) * Math.sin(this.pop * 13);
     const danceScale = 1 + dance * 0.12 * Math.sin(t * 7 + this.phase);
-    this.headScale = this.size * popScale * danceScale * (this.visited ? 1.1 : 1);
+    this.headScale = this.size * (this.typeScale || 1) * popScale * danceScale * (this.visited ? 1.1 : 1);
     this.head.scale.setScalar(this.headScale);
     this.spin *= Math.exp(-2.2 * dt);
     this.head.rotation.y += this.spin * dt;
@@ -376,6 +405,22 @@ function makeClouds(rnd) {
         color: (v) => _c.copy(under).lerp(white, THREE.MathUtils.clamp(v.y + 0.6, 0, 1)),
       });
     }
+  }
+  // one cloud is a heart, if you look for it
+  const pinkish = new THREE.Color('#ffa8d0');
+  const hx = -70, hz = 60, hy = 44, face = Math.atan2(-hx, -hz);
+  const heartAt = (u) => [16 * Math.sin(u) ** 3, 13 * Math.cos(u) - 5 * Math.cos(2 * u) - 2 * Math.cos(3 * u) - Math.cos(4 * u)];
+  const pts = [];
+  for (let i = 0; i < 26; i++) pts.push([...heartAt((i / 26) * Math.PI * 2), 3.2]);
+  for (const [x, y] of [[0, 2], [-6, 5], [6, 5], [0, -5], [-4, -1], [4, -1]]) pts.push([x, y, 4.6]);
+  for (const [x, y, r] of pts) {
+    const k = 0.58; // heart units to world
+    const lx = x * k, ly = y * k;
+    parts.push({
+      geo: UNIT_SPHERE,
+      matrix: M(hx + Math.cos(face) * lx, hy + ly, hz - Math.sin(face) * lx, 0, 0, 0, r, r, r * 0.8),
+      color: pinkish,
+    });
   }
   const m = new THREE.Mesh(mergeColored(parts), new THREE.MeshLambertMaterial({ vertexColors: true, emissive: '#ffffff', emissiveIntensity: 0.35, fog: false }));
   return m;
@@ -569,6 +614,8 @@ export class World {
     }
     // Make sure the first flower is pink.
     this.flowers[0].setSpec({ type: 'dahlia', colour: 'pink', seed: 11 });
+    // and that a few sunflowers stand about from the start
+    for (const i of [3, 16]) if (this.flowers[i]) this.flowers[i].setSpec({ type: 'sunflower', colour: 'sunflower', seed: 100 + i });
 
     this.critters = [];
     const bcols = ['#ffb3d9', '#b9e3ff', '#fff0a0', '#d9c2ff', '#ff9ccc'];
@@ -580,7 +627,11 @@ export class World {
   // After a party the garden regrows; now and then one flower comes back golden.
   newFlowers() {
     const specs = this.flowers.map(() => randomSpec(this.rnd));
-    if (this.rnd() < 0.5) specs[Math.floor(this.rnd() * specs.length)].colour = 'gold';
+    if (this.rnd() < 0.5) {
+      const g = specs[Math.floor(this.rnd() * specs.length)];
+      g.colour = 'gold';
+      if (g.type === 'sunflower') g.type = 'dahlia';
+    }
     this.flowers.forEach((f, i) => f.regrow(specs[i], i * 0.08));
   }
 

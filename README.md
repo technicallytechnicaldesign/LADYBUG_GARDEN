@@ -1,6 +1,6 @@
 # LADYBUG GARDEN
 
-A gentle 3D flying game for small children. Fly a ladybug between daisies and dahlias, land on a flower to hear its colour in Danish and English, and earn a spot for every new flower. Seven spots start a party, and the garden grows back in new colours. There is no losing, no timer and no score.
+A gentle 3D flying game for small children. Fly a ladybug between daisies, dahlias and sunflowers, land on a flower to hear its colour in Danish and English, and earn a spot for every new flower. Seven spots start a party, and the garden grows back in new colours. There is no losing, no timer and no score.
 
 Keep an eye out: a few friends live in the garden, and some things only happen now and then.
 

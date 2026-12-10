@@ -5,6 +5,7 @@ import { Ladybug, SPOT_COUNT } from './ladybug.js';
 import { Sfx, sayColour } from './audio.js';
 import { HeadTracker, StereoRenderer } from './cardboard.js';
 import { Sparkles, Confetti, Words } from './effects.js';
+import { Surprises } from './surprises.js';
 import { clamp, easeInOut, glowTexture } from './util.js';
 
 const params = new URLSearchParams(location.search);
@@ -34,6 +35,7 @@ const words = new Words(scene);
 const sfx = new Sfx();
 const head = new HeadTracker();
 const stereo = new StereoRenderer(renderer, { distort: !params.has('nodistort') });
+const surprises = new Surprises(scene, world, { sparkles, words, sfx, say: sayColour });
 
 const S = {
   mode: 'menu',          // menu | flat | cardboard
@@ -48,6 +50,7 @@ const S = {
   flower: null, lastFlower: null, newVisit: false, spotGiven: false,
   spots: 0, dance: 0, partyMarks: new Set(),
   headOffset: new THREE.Quaternion(), headOffsetSet: false, cardboardStart: 0,
+  hover: 0, lookAt: null, aside: 0, // a surprise can make her pause, step aside and look
 };
 
 // ---------- helpers ----------
@@ -56,7 +59,10 @@ const _e = new THREE.Euler(0, 0, 0, 'YXZ');
 const FWD = new THREE.Vector3(0, 0, -1);
 
 function formulaLady(out) {
-  return out.copy(S.rig).addScaledVector(S.dir, FOLLOW).add(_v2.set(0, -0.75, 0));
+  out.copy(S.rig).addScaledVector(S.dir, FOLLOW).add(_v2.set(0, -0.75, 0));
+  // when she pauses for a surprise she moves to one side so it is not hidden behind her
+  if (S.aside > 0.001) out.add(_v2.set(S.dir.z, 0, -S.dir.x).normalize().multiplyScalar(1.1 * S.aside)).add(_v2.set(0, 0.35 * S.aside, 0));
+  return out;
 }
 function rigTargetFor(perch, out) {
   _v.set(S.dir.x, 0, S.dir.z).normalize();
@@ -138,6 +144,9 @@ function flatSteer(dt) {
     // on a flower, look down at the ladybug
     const dx = S.lady.x - S.rig.x, dz = S.lady.z - S.rig.z;
     pitchTarget = clamp(Math.atan2(S.lady.y - S.rig.y, Math.hypot(dx, dz)) + 0.05, -0.7, 0);
+  } else if (ty === 0 && S.lookAt) {
+    const dx = S.lookAt.x - S.rig.x, dz = S.lookAt.z - S.rig.z;
+    pitchTarget = clamp(Math.atan2(S.lookAt.y + 0.6 - S.rig.y, Math.hypot(dx, dz)), -0.75, 0);
   }
   S.pitch += (pitchTarget - S.pitch) * Math.min(1, dt * 2.2);
   _e.set(S.pitch, S.yaw, -S.yawRate * 0.05, 'YXZ');
@@ -179,6 +188,10 @@ function onPerch() {
   words.show(f.colour, _v.copy(S.perch).add(_v2.set(0, 0.7, 0)));
   setTimeout(() => sayColour(f.colour), 420);
   if (S.newVisit) f.visited = true;
+  if (f.spec.colour === 'gold') {
+    sfx.magic(0.3);
+    sparkles.burst(S.perch, '#ffd23f', 120, 3.5);
+  }
 }
 
 function startParty() {
@@ -221,6 +234,9 @@ function step(dt, t) {
   } else if (ph === 'fly' || ph === 'party' || ph === 'takeoff') {
     let speed = SPEED * (ph === 'party' ? 0.7 : 1);
     if (ph === 'takeoff') speed *= 0.25 + 0.75 * easeInOut(Math.min(1, S.phaseT / 0.9));
+    S.hover = Math.max(0, S.hover - dt);
+    S.aside += ((S.hover > 0 ? 1 : 0) - S.aside) * Math.min(1, dt * 3);
+    if (S.hover > 0) speed *= 0.15;
     const move = new THREE.Vector3().copy(S.dir);
     formulaLady(S.lady);
 
@@ -339,6 +355,7 @@ function partyStep(t) {
     updateHud();
   });
   at(8.2, () => { world.newFlowers(); sfx.whoosh(); });
+  at(9.0, () => surprises.rainbow(S.rig, S.dir, S.lady));
   at(10.5, () => {
     S.phase = 'fly'; S.phaseT = 0;
     confetti.stop();
@@ -452,6 +469,7 @@ function frame(dt) {
   t += dt;
   step(dt, t);
   world.update(t, dt, camera.position, S.dance);
+  surprises.update(dt, t, S);
   sparkles.update(dt);
   confetti.update(dt, t);
   words.update(dt);
@@ -466,7 +484,7 @@ renderer.setAnimationLoop(() => frame(Math.min(clock.getDelta(), 0.05)));
 
 // Handles for testing from the console.
 window.LG = {
-  S, world, bug, camera,
+  S, world, bug, camera, surprises,
   // Put the ladybug a few wingbeats from flower i, heading straight at it.
   aimAt(i) {
     const f = world.flowers[i];

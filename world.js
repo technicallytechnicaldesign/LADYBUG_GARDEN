@@ -10,17 +10,32 @@ export const FLOWER_COLOURS = {
   purple: { da: 'lilla',   en: 'purple', swatch: '#b48cff', petal: '#bb8fff', tip: '#e6d6ff', deep: '#8452e6', center: '#ffd23f' },
   orange: { da: 'orange',  en: 'orange', swatch: '#ff9a40', petal: '#ffa04d', tip: '#ffd3a6', deep: '#ff751f', center: '#ffd23f' },
   red:    { da: 'rød',     en: 'red',    swatch: '#ff4d5a', petal: '#ff5a64', tip: '#ffa3a8', deep: '#dc2840', center: '#ffd23f' },
+  gold:   { da: 'guld',    en: 'gold',   swatch: '#ffc21f', petal: '#ffc93d', tip: '#fff1b0', deep: '#e39200', center: '#fff0a0' },
   blue:   { da: 'blå',     en: 'blue',   swatch: '#73a9ff', petal: '#80b4ff', tip: '#cfe2ff', deep: '#4c80ee', center: '#ffd23f' },
 };
 // Pink turns up most.
 const COLOUR_BAG = ['pink', 'pink', 'pink', 'pink', 'white', 'yellow', 'purple', 'orange', 'red', 'blue'];
 
-export function groundHeight(x, z) {
+// A little pond with a frog, tucked away from the start.
+export const POND = { x: 13, z: -14, r: 3 };
+function naturalHeight(x, z) {
   const r = Math.hypot(x, z);
   let h = 0.5 * Math.sin(x * 0.09) * Math.cos(z * 0.08) + 0.35 * Math.sin((x + z) * 0.045 + 1.3);
   const t = THREE.MathUtils.smoothstep(r, 48, 115);
   h += t * t * 18;
   return h;
+}
+POND.level = naturalHeight(POND.x, POND.z) - 0.25;
+export function groundHeight(x, z) {
+  const d = Math.hypot(x - POND.x, z - POND.z);
+  return naturalHeight(x, z) - 0.7 * (1 - THREE.MathUtils.smoothstep(d, 1.5, 4.5));
+}
+// Keep grass and mushrooms out of the water.
+function besidePond(x, z, gap = 3.7) {
+  const dx = x - POND.x, dz = z - POND.z, d = Math.hypot(dx, dz);
+  if (d >= gap) return [x, z];
+  const k = gap / Math.max(d, 1e-3);
+  return [POND.x + dx * k, POND.z + dz * k];
 }
 
 // ---------- petal geometry (shared) ----------
@@ -100,6 +115,7 @@ function dahliaHead(col, rnd) {
 }
 
 const flowerMat = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
+const goldMat = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide, emissive: '#ffb000', emissiveIntensity: 0.35 });
 const greenMat = new THREE.MeshLambertMaterial({ vertexColors: true });
 const GLOW = glowTexture();
 
@@ -170,7 +186,7 @@ export class Flower {
     this.spec = spec;
     this.colour = FLOWER_COLOURS[spec.colour];
     const built = spec.type === 'daisy' ? daisyHead(this.colour, rnd) : dahliaHead(this.colour, rnd);
-    this.head = new THREE.Mesh(built.geo, flowerMat);
+    this.head = new THREE.Mesh(built.geo, spec.colour === 'gold' ? goldMat : flowerMat);
     this.landLocal = built.land;
     this.headPivot.add(this.head);
     this.glow.material.color.set(this.colour.swatch).lerp(new THREE.Color('#ffffff'), 0.5);
@@ -273,7 +289,7 @@ function makeGrass(rnd) {
   const c = new THREE.Color();
   for (let i = 0; i < n; i++) {
     const r = 2 + Math.sqrt(rnd()) * 60, a = rnd() * Math.PI * 2;
-    const x = Math.cos(a) * r, z = Math.sin(a) * r;
+    const [x, z] = besidePond(Math.cos(a) * r, Math.sin(a) * r);
     const s = 0.6 + rnd() * 0.9;
     mesh.setMatrixAt(i, M(x, groundHeight(x, z) - 0.05, z, (rnd() - 0.5) * 0.5, rnd() * 6, (rnd() - 0.5) * 0.5, s, s * (0.8 + rnd() * 0.8), s));
     mesh.setColorAt(i, c.setHSL(0.27 + rnd() * 0.07, 0.55, 0.38 + rnd() * 0.16));
@@ -294,7 +310,7 @@ function makeTinyFlowers(rnd) {
   const tints = ['#ffffff', '#ffffff', '#ffc2e0', '#ff9ccc', '#fff2a8', '#e3d4ff'].map((h) => new THREE.Color(h));
   for (let i = 0; i < n; i++) {
     const r = 3 + Math.sqrt(rnd()) * 55, a = rnd() * Math.PI * 2;
-    const x = Math.cos(a) * r, z = Math.sin(a) * r;
+    const [x, z] = besidePond(Math.cos(a) * r, Math.sin(a) * r);
     const s = 0.9 + rnd() * 1.2;
     mesh.setMatrixAt(i, M(x, groundHeight(x, z) + 0.08, z, (rnd() - 0.5) * 0.3, rnd() * 6, 0, s));
     mesh.setColorAt(i, tints[Math.floor(rnd() * tints.length)]);
@@ -331,7 +347,8 @@ function makeMushrooms(rnd) {
   const white = new THREE.Color('#fff8f0');
   for (let i = 0; i < 14; i++) {
     const r = 6 + rnd() * 40, a = rnd() * Math.PI * 2;
-    const x = Math.cos(a) * r, z = Math.sin(a) * r, y = groundHeight(x, z);
+    const [x, z] = besidePond(Math.cos(a) * r, Math.sin(a) * r, 4.5);
+    const y = groundHeight(x, z);
     const s = 0.7 + rnd() * 0.8;
     parts.push({ geo: stem, matrix: M(x, y + 0.25 * s, z, 0, 0, 0, s), color: white });
     parts.push({ geo: cap, matrix: M(x, y + 0.45 * s, z, 0, 0, 0, 0.42 * s, 0.3 * s, 0.42 * s), color: capCols[i % 3] });
@@ -362,6 +379,58 @@ function makeClouds(rnd) {
   }
   const m = new THREE.Mesh(mergeColored(parts), new THREE.MeshLambertMaterial({ vertexColors: true, emissive: '#ffffff', emissiveIntensity: 0.35, fog: false }));
   return m;
+}
+
+function makePond(rnd) {
+  const g = new THREE.Group();
+  const y = POND.level;
+  const water = new THREE.Mesh(
+    new THREE.CircleGeometry(POND.r + 0.3, 40).rotateX(-Math.PI / 2),
+    new THREE.MeshPhongMaterial({ color: '#7cc8f0', specular: '#ffffff', shininess: 90, transparent: true, opacity: 0.92 }),
+  );
+  water.position.set(POND.x, y, POND.z);
+  g.add(water);
+  const parts = [];
+  const stones = ['#c9c2cf', '#b8b0bf', '#ddd6e2'].map((h) => new THREE.Color(h));
+  const n = 22;
+  for (let i = 0; i < n; i++) {
+    const a = (i / n) * Math.PI * 2 + rnd() * 0.15;
+    const r = POND.r + 0.25 + rnd() * 0.2;
+    const x = POND.x + Math.cos(a) * r, z = POND.z + Math.sin(a) * r;
+    const s = 0.3 + rnd() * 0.18;
+    parts.push({ geo: UNIT_SPHERE, matrix: M(x, Math.max(groundHeight(x, z), y) + 0.02, z, 0, rnd() * 6, 0, s * 1.3, s * 0.7, s), color: stones[i % 3] });
+  }
+  // reeds on one side
+  const reed = new THREE.Color('#5aa84f'), top = new THREE.Color('#8a5a3c');
+  for (let i = 0; i < 7; i++) {
+    const a = 2.2 + i * 0.22 + rnd() * 0.1;
+    const r = POND.r + 0.7 + rnd() * 0.5;
+    const x = POND.x + Math.cos(a) * r, z = POND.z + Math.sin(a) * r, gy = groundHeight(x, z);
+    const h = 1.3 + rnd() * 0.8, lean = (rnd() - 0.5) * 0.2;
+    parts.push({ geo: UNIT_SPHERE, matrix: M(x, gy + h / 2, z, lean, 0, lean, 0.04, h / 2, 0.04), color: reed });
+    parts.push({ geo: UNIT_SPHERE, matrix: M(x + lean * h * 0.5, gy + h, z - lean * h * 0.5, lean, 0, lean, 0.08, 0.22, 0.08), color: top });
+  }
+  g.add(new THREE.Mesh(mergeColored(parts), new THREE.MeshLambertMaterial({ vertexColors: true })));
+  // lily pads, where the frog sits
+  POND.pads = [[-1.2, 0.5], [1.0, 1.0], [0.4, -1.3], [-0.5, -0.4]].map(([dx, dz]) => new THREE.Vector3(POND.x + dx, y + 0.03, POND.z + dz));
+  const padGeo = new THREE.CircleGeometry(0.55, 20, 0.3, Math.PI * 2 - 0.6).rotateX(-Math.PI / 2);
+  const padMat = new THREE.MeshLambertMaterial({ color: '#5fbf55', side: THREE.DoubleSide });
+  for (const p of POND.pads) {
+    const pad = new THREE.Mesh(padGeo, padMat);
+    pad.position.copy(p);
+    pad.rotation.y = rnd() * 6.28;
+    g.add(pad);
+  }
+  // one pink water lily
+  const lily = [];
+  for (let i = 0; i < 8; i++) {
+    lily.push({ geo: DAISY_PETAL, matrix: new THREE.Matrix4().multiply(M(0, 0, 0, 0, (i / 8) * Math.PI * 2, 0)).multiply(M(0, 0, 0.2, -0.5, 0, 0, 0.09, 0.04, 0.2)), color: new THREE.Color('#ffb3d6') });
+  }
+  lily.push({ geo: UNIT_SPHERE, matrix: M(0, 0.05, 0, 0, 0, 0, 0.08), color: new THREE.Color('#ffd23f') });
+  const l = new THREE.Mesh(mergeColored(lily), flowerMat);
+  l.position.copy(POND.pads[3]).add(new THREE.Vector3(0.1, 0.02, 0.1));
+  g.add(l);
+  return g;
 }
 
 // Flutter-wing creatures that drift around the garden.
@@ -478,6 +547,8 @@ export class World {
     scene.add(makeMushrooms(rnd));
     this.clouds = makeClouds(rnd);
     scene.add(this.clouds);
+    this.pond = makePond(rnd);
+    scene.add(this.pond);
 
     // Flowers: the first one sits straight ahead of the start, so success comes quickly.
     this.flowers = [];
@@ -488,6 +559,7 @@ export class World {
       const r = 5 + Math.sqrt(rnd()) * 32, a = rnd() * Math.PI * 2;
       const x = Math.cos(a) * r, z = Math.sin(a) * r;
       if (Math.hypot(x, z - 20) < 6) continue; // keep the start clear
+      if (Math.hypot(x - POND.x, z - POND.z) < 5.5) continue;
       if (spots.every(([sx, sz]) => Math.hypot(sx - x, sz - z) > 5.5)) spots.push([x, z]);
     }
     for (const [x, z] of spots) {
@@ -505,8 +577,11 @@ export class World {
     for (const c of this.critters) scene.add(c.group);
   }
 
+  // After a party the garden regrows; now and then one flower comes back golden.
   newFlowers() {
-    this.flowers.forEach((f, i) => f.regrow(randomSpec(this.rnd), i * 0.08));
+    const specs = this.flowers.map(() => randomSpec(this.rnd));
+    if (this.rnd() < 0.5) specs[Math.floor(this.rnd() * specs.length)].colour = 'gold';
+    this.flowers.forEach((f, i) => f.regrow(specs[i], i * 0.08));
   }
 
   update(t, dt, camPos, dance) {

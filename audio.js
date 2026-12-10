@@ -139,6 +139,72 @@ export class Sfx {
     src.start(t); src.stop(t + 1.3);
   }
 
+  // Bunny: a springy boing.
+  boing(when = 0) {
+    if (!this.ctx) return;
+    const ctx = this.ctx, t = this.now + when;
+    const o = ctx.createOscillator(), g = ctx.createGain();
+    const lfo = ctx.createOscillator(), lg = ctx.createGain();
+    o.frequency.setValueAtTime(180, t);
+    o.frequency.exponentialRampToValueAtTime(560, t + 0.12);
+    o.frequency.exponentialRampToValueAtTime(260, t + 0.45);
+    lfo.frequency.value = 22; lg.gain.value = 35;
+    lfo.connect(lg).connect(o.frequency);
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(0.25, t + 0.02);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.5);
+    o.connect(g).connect(this.master);
+    o.start(t); lfo.start(t); o.stop(t + 0.52); lfo.stop(t + 0.52);
+  }
+
+  // Frog: ribbit, louder the closer she is.
+  ribbit(vol = 0.2) {
+    if (!this.ctx || vol < 0.01) return;
+    const ctx = this.ctx;
+    for (let k = 0; k < 2; k++) {
+      const t = this.now + k * 0.2;
+      const o = ctx.createOscillator();
+      o.type = 'sawtooth';
+      o.frequency.setValueAtTime(150, t);
+      o.frequency.linearRampToValueAtTime(240, t + 0.06);
+      o.frequency.linearRampToValueAtTime(140, t + 0.13);
+      const f = ctx.createBiquadFilter();
+      f.type = 'bandpass'; f.frequency.value = 750; f.Q.value = 2.5;
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0, t);
+      g.gain.linearRampToValueAtTime(vol * 0.5, t + 0.015);
+      g.gain.setValueAtTime(vol * 0.5, t + 0.1);
+      g.gain.linearRampToValueAtTime(0, t + 0.14);
+      const am = ctx.createOscillator(), ag = ctx.createGain();
+      am.frequency.value = 40; ag.gain.value = vol * 0.45;
+      am.connect(ag).connect(g.gain);
+      o.connect(f).connect(g).connect(this.master);
+      o.start(t); am.start(t); o.stop(t + 0.15); am.stop(t + 0.15);
+    }
+  }
+
+  splash() {
+    if (!this.ctx) return;
+    const ctx = this.ctx, t = this.now;
+    const src = ctx.createBufferSource();
+    src.buffer = this.noise;
+    const f = ctx.createBiquadFilter();
+    f.type = 'bandpass'; f.Q.value = 1.5;
+    f.frequency.setValueAtTime(2600, t);
+    f.frequency.exponentialRampToValueAtTime(500, t + 0.3);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(0.2, t + 0.02);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.4);
+    src.connect(f).connect(g).connect(this.master);
+    src.start(t, Math.random()); src.stop(t + 0.42);
+  }
+
+  // Rainbow and golden flower: a sparkly run up the scale.
+  magic(when = 0) {
+    for (let i = 0; i < 10; i++) this.bell(hz(PENTA[i]), when + i * 0.07, 1.3, 0.1, i / 9 - 0.5);
+  }
+
   // Soft wind and the odd bird.
   ambience() {
     const ctx = this.ctx;

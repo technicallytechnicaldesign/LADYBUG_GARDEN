@@ -89,7 +89,7 @@ export class Confetti {
 // The colour word as a little card: "lyserød · pink" with a swatch.
 const wordCache = new Map();
 function wordTexture(colour) {
-  const key = colour.da + colour.en;
+  const key = colour.da + colour.en + (colour.icon || '');
   if (wordCache.has(key)) return wordCache.get(key);
   const c = document.createElement('canvas');
   c.width = 512; c.height = 256;
@@ -101,9 +101,17 @@ function wordTexture(colour) {
   g.lineWidth = 10;
   g.strokeStyle = colour.swatch === '#ffffff' ? '#e9d8ee' : colour.swatch;
   g.stroke();
-  g.fillStyle = colour.swatch;
-  g.beginPath(); g.arc(118, 128, 62, 0, Math.PI * 2); g.fill();
-  if (colour.swatch === '#ffffff') { g.lineWidth = 6; g.strokeStyle = '#e1cfe8'; g.stroke(); }
+  if (colour.icon) {
+    // a picture instead of a colour dot: bunny, frog, rainbow
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.font = '104px "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif';
+    g.fillText(colour.icon, 118, 136);
+  } else {
+    g.fillStyle = colour.swatch;
+    g.beginPath(); g.arc(118, 128, 62, 0, Math.PI * 2); g.fill();
+    if (colour.swatch === '#ffffff') { g.lineWidth = 6; g.strokeStyle = '#e1cfe8'; g.stroke(); }
+  }
   g.fillStyle = '#5a2d52';
   g.textAlign = 'left';
   g.textBaseline = 'middle';
@@ -120,19 +128,19 @@ function wordTexture(colour) {
 
 export class Words {
   constructor(scene) { this.scene = scene; this.items = []; }
-  show(colour, at) {
+  show(colour, at, size = 1) {
     const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: wordTexture(colour), transparent: true, depthTest: false, depthWrite: false, fog: false }));
     s.renderOrder = 20;
     s.position.copy(at);
-    s.scale.set(1.1, 0.55, 1);
+    s.scale.set(1.1 * size, 0.55 * size, 1);
     this.scene.add(s);
-    this.items.push({ s, t: 0, y: at.y });
+    this.items.push({ s, t: 0, y: at.y, rise: size });
   }
   update(dt) {
     for (const it of this.items) {
       it.t += dt;
       const k = it.t / 2.8;
-      it.s.position.y = it.y + 0.5 + k * 0.8;
+      it.s.position.y = it.y + (0.5 + k * 0.8) * it.rise;
       it.s.material.opacity = k < 0.1 ? k * 10 : k > 0.75 ? Math.max(0, (1 - k) * 4) : 1;
     }
     this.items = this.items.filter((it) => {

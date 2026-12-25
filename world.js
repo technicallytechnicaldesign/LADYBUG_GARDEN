@@ -1,5 +1,6 @@
 // The garden: sky, hills, grass, trees, clouds, flowers, butterflies and bees.
 import * as THREE from './vendor/three.module.js';
+import { gardenMat, U } from './materials.js';
 import { mergeColored, rng, M, glowTexture, easeOutBack } from './util.js';
 
 // Each flower colour carries its spoken word in Danish and English.
@@ -42,7 +43,7 @@ function besidePond(x, z, gap = 3.7) {
 // ---------- petal geometry (shared) ----------
 // A petal is a squashed sphere pointing along +z; `point` narrows the tip, `cup` curls it upward.
 function makePetalGeo(point, cup) {
-  const g = new THREE.SphereGeometry(1, 12, 8);
+  const g = new THREE.SphereGeometry(1, 9, 7);
   const p = g.attributes.position;
   for (let i = 0; i < p.count; i++) {
     let x = p.getX(i), y = p.getY(i), z = p.getZ(i);
@@ -140,9 +141,10 @@ function sunflowerHead(col, rnd) {
   return { geo: mergeColored(parts), land: new THREE.Vector3(0, 0.15, 0) };
 }
 
-const flowerMat = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
-const goldMat = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide, emissive: '#ffb000', emissiveIntensity: 0.35 });
-const greenMat = new THREE.MeshLambertMaterial({ vertexColors: true });
+const PETAL = { trans: 1.0, self: 0.2, glow: 0.5 }; // sun shines through; at night they glow a little
+const flowerMat = gardenMat({ side: THREE.DoubleSide }, PETAL);
+const goldMat = gardenMat({ side: THREE.DoubleSide, emissive: '#ffb000', emissiveIntensity: 0.3 }, PETAL);
+const greenMat = gardenMat({}, { trans: 0.35, self: 0.08, glow: 0.12 });
 const GLOW = glowTexture();
 
 export function randomSpec(rnd) {
@@ -155,12 +157,13 @@ export function randomSpec(rnd) {
 }
 
 export class Flower {
-  constructor(x, z, spec, rnd) {
+  constructor(x, z, spec, rnd, giant = false) {
+    this.giant = giant;
     this.group = new THREE.Group();
     this.base = new THREE.Vector3(x, groundHeight(x, z) - 0.05, z);
     this.group.position.copy(this.base);
-    this.stemH = 1.9 + rnd() * 1.7;
-    this.size = 1.4 + rnd() * 0.45;
+    this.stemH = giant ? 3.6 : 1.9 + rnd() * 1.7;
+    this.size = giant ? 3.6 : 1.4 + rnd() * 0.45;
     this.phase = rnd() * Math.PI * 2;
     const bx = (rnd() - 0.5) * 0.7, bz = (rnd() - 0.5) * 0.7;
     const h = this.stemH;
@@ -170,7 +173,7 @@ export class Flower {
       new THREE.Vector3(bx, h * 0.72, bz),
       new THREE.Vector3(bx * 0.85, h, bz * 0.85),
     ]);
-    const stem = new THREE.TubeGeometry(curve, 14, 0.065, 6, false);
+    const stem = new THREE.TubeGeometry(curve, 14, giant ? 0.17 : 0.065, 7, false);
     const green = new THREE.Color('#4fae4a'), leafG = new THREE.Color('#62c457');
     const parts = [{ geo: stem, matrix: new THREE.Matrix4(), color: green }];
     for (let i = 0; i < 2; i++) {
@@ -183,12 +186,13 @@ export class Flower {
       });
     }
     this.stem = new THREE.Mesh(mergeColored(parts), greenMat);
+    this.stem.castShadow = true;
     stem.dispose();
     this.group.add(this.stem);
 
     this.headPivot = new THREE.Group();
     this.headPivot.position.copy(curve.getPoint(1));
-    this.headPivot.rotation.set((rnd() - 0.5) * 0.4, rnd() * 6.28, (rnd() - 0.5) * 0.4);
+    this.headPivot.rotation.set((rnd() - 0.5) * (giant ? 0.1 : 0.4), rnd() * 6.28, (rnd() - 0.5) * (giant ? 0.1 : 0.4));
     this.group.add(this.headPivot);
 
     this.glow = new THREE.Sprite(new THREE.SpriteMaterial({
@@ -210,12 +214,14 @@ export class Flower {
   setSpec(spec) {
     if (this.head) { this.head.geometry.dispose(); this.headPivot.remove(this.head); }
     const rnd = rng(spec.seed);
+    if (this.giant) spec = { ...spec, type: 'daisy', colour: spec.colour === 'sunflower' ? 'pink' : spec.colour }; // flat enough to sit on
     this.spec = spec;
     this.colour = FLOWER_COLOURS[spec.colour];
     const build = spec.type === 'daisy' ? daisyHead : spec.type === 'sunflower' ? sunflowerHead : dahliaHead;
     const built = build(this.colour, rnd);
     this.typeScale = spec.type === 'sunflower' ? 1.25 : 1; // sunflowers are big
     this.head = new THREE.Mesh(built.geo, spec.colour === 'gold' ? goldMat : flowerMat);
+    this.head.castShadow = true;
     this.landLocal = built.land;
     this.headPivot.add(this.head);
     this.glow.material.color.set(this.colour.swatch).lerp(new THREE.Color('#ffffff'), 0.5);
@@ -235,7 +241,7 @@ export class Flower {
 
   regrow(spec, delay) { this.grow = { t: -delay, spec, swapped: false }; }
 
-  update(t, dt, dance) {
+  update(t, dt, dance, halo = 1) {
     this.group.rotation.z = Math.sin(t * 0.7 + this.phase) * (0.03 + dance * 0.14);
     this.group.rotation.x = Math.cos(t * 0.53 + this.phase) * (0.02 + dance * 0.1);
 
@@ -262,7 +268,7 @@ export class Flower {
     this.head.rotation.y += this.spin * dt;
 
     this.glow.visible = !this.visited;
-    this.glow.material.opacity = 0.32 + 0.2 * Math.sin(t * 2.4 + this.phase);
+    this.glow.material.opacity = halo * (0.32 + 0.2 * Math.sin(t * 2.4 + this.phase));
   }
 }
 
@@ -280,7 +286,7 @@ function makeSky() {
     fragmentShader: `uniform vec3 top; uniform vec3 mid; uniform vec3 horizon; varying vec3 vP;
       void main(){ float h = vP.y;
         vec3 c = mix(horizon, mid, smoothstep(0.0, 0.16, h));
-        c = mix(c, top, smoothstep(0.16, 0.75, h));
+        c = mix(c, top, smoothstep(0.12, 0.7, h));
         gl_FragColor = vec4(c, 1.0);
         #include <colorspace_fragment>
       }`,
@@ -291,81 +297,148 @@ function makeSky() {
   return sky;
 }
 
+// One soft patchwork of greens, shared by the ground and the grass so they melt together.
+const GREENS = ['#93d85f', '#63bd55', '#b5e06c'].map((h) => new THREE.Color(h));
+function meadowColour(x, z, out) {
+  const n = 0.5 + 0.5 * Math.sin(x * 0.21 + Math.sin(z * 0.17) * 2) * Math.cos(z * 0.19);
+  const m = 0.5 + 0.5 * Math.sin(x * 0.07 - z * 0.11 + 2);
+  return out.copy(GREENS[0]).lerp(GREENS[1], n * 0.8).lerp(GREENS[2], m * m * 0.45);
+}
+
 function makeGround() {
   const geo = new THREE.PlaneGeometry(300, 300, 150, 150);
   geo.rotateX(-Math.PI / 2);
   const p = geo.attributes.position;
   const cols = new Float32Array(p.count * 3);
-  const a = new THREE.Color('#8fd46a'), b = new THREE.Color('#6cc25c'), far = new THREE.Color('#9fd6a0');
-  const c = new THREE.Color();
+  const far = new THREE.Color('#a4dba0'), c = new THREE.Color();
   for (let i = 0; i < p.count; i++) {
     const x = p.getX(i), z = p.getZ(i);
     p.setY(i, groundHeight(x, z));
-    const n = 0.5 + 0.5 * Math.sin(x * 0.21 + Math.sin(z * 0.17) * 2) * Math.cos(z * 0.19);
-    c.copy(a).lerp(b, n).lerp(far, THREE.MathUtils.smoothstep(Math.hypot(x, z), 60, 140) * 0.6);
+    meadowColour(x, z, c).multiplyScalar(0.86).lerp(far, THREE.MathUtils.smoothstep(Math.hypot(x, z), 60, 140) * 0.5);
     c.toArray(cols, i * 3);
   }
   geo.setAttribute('color', new THREE.BufferAttribute(cols, 3));
   geo.computeVertexNormals();
-  return new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ vertexColors: true }));
+  const m = new THREE.Mesh(geo, gardenMat({}, { self: 0.04, snow: 1 }));
+  m.receiveShadow = true;
+  return m;
 }
 
+// Tufts of curved blades, dark at the root and light at the tip, that lean in the wind.
+export const GRASS_COUNT = 11000;
 function makeGrass(rnd) {
-  const n = 3200;
-  const geo = new THREE.ConeGeometry(0.06, 0.55, 3);
-  geo.translate(0, 0.27, 0);
-  const mesh = new THREE.InstancedMesh(geo, new THREE.MeshLambertMaterial(), n);
-  const c = new THREE.Color();
-  for (let i = 0; i < n; i++) {
-    const r = 2 + Math.sqrt(rnd()) * 60, a = rnd() * Math.PI * 2;
-    const [x, z] = besidePond(Math.cos(a) * r, Math.sin(a) * r);
-    const s = 0.6 + rnd() * 0.9;
-    mesh.setMatrixAt(i, M(x, groundHeight(x, z) - 0.05, z, (rnd() - 0.5) * 0.5, rnd() * 6, (rnd() - 0.5) * 0.5, s, s * (0.8 + rnd() * 0.8), s));
-    mesh.setColorAt(i, c.setHSL(0.27 + rnd() * 0.07, 0.55, 0.38 + rnd() * 0.16));
+  const pos = [], col = [], nor = [];
+  const root = 0.62, tip = 1.22;
+  for (let b = 0; b < 5; b++) {
+    const a = (b / 5) * Math.PI * 2 + rnd(), h = 0.34 + rnd() * 0.3, w = 0.035 + rnd() * 0.015, lean = 0.1 + rnd() * 0.16;
+    const bx = Math.cos(a) * 0.09 * (0.5 + rnd()), bz = Math.sin(a) * 0.09 * (0.5 + rnd());
+    const dx = Math.cos(a), dz = Math.sin(a), sx = -dz * w, sz = dx * w; // lean direction, blade width
+    const at = (k, side) => [bx + dx * lean * k * k + sx * side * (1 - k * 0.45), h * k, bz + dz * lean * k * k + sz * side * (1 - k * 0.45)];
+    const A = at(0, -1), B = at(0, 1), Cc = at(0.55, 1), D = at(0.55, -1), T = [bx + dx * lean, h, bz + dz * lean];
+    const mid = root + (tip - root) * 0.55;
+    for (const [v, s] of [[A, root], [B, root], [Cc, mid], [A, root], [Cc, mid], [D, mid], [D, mid], [Cc, mid], [T, tip]]) {
+      pos.push(...v); col.push(s, s, s * 0.95); nor.push(0, 1, 0); // lit like the ground it grows from
+    }
   }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+  geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  // DoubleSide would flip the upward normal on the backs of blades, so draw both faces by hand
+  const flip = geo.clone(), fp = flip.attributes.position;
+  const both = new Float32Array(pos.length * 2); both.set(pos);
+  for (let i = 0; i < fp.count; i += 3) for (let k = 0; k < 3; k++) { const s = [0, 2, 1][k]; both.set([fp.getX(i + s), fp.getY(i + s), fp.getZ(i + s)], pos.length + (i + k) * 3); }
+  const colB = new Float32Array(col.length * 2); colB.set(col);
+  for (let i = 0; i < fp.count; i += 3) for (let k = 0; k < 3; k++) { const s = i + [0, 2, 1][k]; colB.set(col.slice(s * 3, s * 3 + 3), col.length + (i + k) * 3); }
+  geo.setAttribute('position', new THREE.BufferAttribute(both, 3));
+  geo.setAttribute('color', new THREE.BufferAttribute(colB, 3));
+  geo.setAttribute('normal', new THREE.Float32BufferAttribute([...nor, ...nor], 3));
+
+  const mesh = new THREE.InstancedMesh(geo, gardenMat({}, { sway: 0.16, self: 0.04, snow: 0.8 }), GRASS_COUNT);
+  const c = new THREE.Color();
+  for (let i = 0; i < GRASS_COUNT; i++) {
+    const r = Math.pow(rnd(), 0.62) * 58, a = rnd() * Math.PI * 2; // thickest where she plays
+    const [x, z] = besidePond(Math.cos(a) * r, Math.sin(a) * r, 3.9);
+    const s = 0.75 + rnd() * 0.75;
+    mesh.setMatrixAt(i, M(x, groundHeight(x, z) - 0.03, z, 0, rnd() * 6.28, 0, s * 1.25, s, s * 1.25));
+    mesh.setColorAt(i, meadowColour(x, z, c).multiplyScalar(0.92 + rnd() * 0.2));
+  }
+  mesh.receiveShadow = true;
+  mesh.frustumCulled = false;
   return mesh;
 }
 
 function makeTinyFlowers(rnd) {
-  const parts = [];
+  const parts = [], leaf = new THREE.CircleGeometry(1, 7).rotateX(-Math.PI / 2), bead = new THREE.SphereGeometry(1, 7, 4, 0, Math.PI * 2, 0, Math.PI / 2);
   for (let i = 0; i < 5; i++) {
     const a = (i / 5) * Math.PI * 2;
-    parts.push({ geo: UNIT_SPHERE, matrix: new THREE.Matrix4().multiply(M(0, 0, 0, 0, a, 0)).multiply(M(0, 0, 0.12, 0, 0, 0, 0.06, 0.015, 0.1)), color: new THREE.Color('#ffffff') });
+    parts.push({ geo: leaf, matrix: new THREE.Matrix4().multiply(M(0, 0, 0, 0, a, 0)).multiply(M(0, 0.01, 0.12, -0.18, 0, 0, 0.065, 1, 0.1)), color: new THREE.Color('#ffffff') });
   }
-  parts.push({ geo: UNIT_SPHERE, matrix: M(0, 0.01, 0, 0, 0, 0, 0.06, 0.03, 0.06), color: new THREE.Color('#ffd23f') });
+  parts.push({ geo: bead, matrix: M(0, 0.01, 0, 0, 0, 0, 0.06, 0.04, 0.06), color: new THREE.Color('#ffd23f') });
   const geo = mergeColored(parts);
   const n = 900;
-  const mesh = new THREE.InstancedMesh(geo, new THREE.MeshLambertMaterial({ vertexColors: true }), n);
+  const mesh = new THREE.InstancedMesh(geo, gardenMat({ side: THREE.DoubleSide }, { self: 0.12, glow: 0.2 }), n);
   const tints = ['#ffffff', '#ffffff', '#ffc2e0', '#ff9ccc', '#fff2a8', '#e3d4ff'].map((h) => new THREE.Color(h));
   for (let i = 0; i < n; i++) {
     const r = 3 + Math.sqrt(rnd()) * 55, a = rnd() * Math.PI * 2;
     const [x, z] = besidePond(Math.cos(a) * r, Math.sin(a) * r);
     const s = 0.9 + rnd() * 1.2;
-    mesh.setMatrixAt(i, M(x, groundHeight(x, z) + 0.08, z, (rnd() - 0.5) * 0.3, rnd() * 6, 0, s));
+    mesh.setMatrixAt(i, M(x, groundHeight(x, z) + 0.2 + rnd() * 0.16, z, (rnd() - 0.5) * 0.3, rnd() * 6, 0, s));
     mesh.setColorAt(i, tints[Math.floor(rnd() * tints.length)]);
   }
   return mesh;
 }
 
+// Round leafy crowns built from many soft lumps; every third tree is a pink cherry.
+const LEAF = (() => {
+  const g = new THREE.IcosahedronGeometry(1, 2), p = g.attributes.position, v = new THREE.Vector3();
+  for (let i = 0; i < p.count; i++) {
+    v.fromBufferAttribute(p, i);
+    const k = 1 + 0.09 * Math.sin(v.x * 6 + v.y * 3) * Math.sin(v.y * 7 + 1) + 0.07 * Math.sin(v.z * 8 + v.x * 4);
+    p.setXYZ(i, v.x * k, v.y * k, v.z * k);
+  }
+  return g;
+})();
 function makeTrees(rnd) {
-  const parts = [];
-  const trunk = new THREE.CylinderGeometry(0.45, 0.7, 4.5, 7);
-  const brown = new THREE.Color('#9a6a48');
-  const greens = ['#5fb85a', '#4ea65a', '#79c565', '#6dbd73'].map((h) => new THREE.Color(h));
+  const trunks = [], crowns = [];
+  const trunk = new THREE.CylinderGeometry(0.38, 0.75, 5, 8);
+  const brown = new THREE.Color('#a5744f'), dark = new THREE.Color('#7d5238');
+  const greens = [['#4f9f4c', '#a6dc6e'], ['#3f9350', '#8fd272'], ['#5fae4d', '#c0e57c'], ['#4aa062', '#9adf90']];
+  const pinks = [['#e86fa6', '#ffd0e4'], ['#f58ab8', '#ffe3ef']];
   for (let i = 0; i < 46; i++) {
     const a = (i / 46) * Math.PI * 2 + (rnd() - 0.5) * 0.12;
-    const r = 60 + rnd() * 26;
+    const r = 56 + rnd() * 28;
     const x = Math.cos(a) * r, z = Math.sin(a) * r, y = groundHeight(x, z);
     const s = 0.9 + rnd() * 0.7;
-    parts.push({ geo: trunk, matrix: M(x, y + 2.2 * s, z, 0, 0, 0, s), color: brown });
-    const g = greens[Math.floor(rnd() * greens.length)];
-    for (let k = 0; k < 3; k++) {
-      const cr = (2.4 + rnd() * 1.4) * s;
-      parts.push({ geo: UNIT_SPHERE, matrix: M(x + (rnd() - 0.5) * 2.4 * s, y + (5 + k * 1.3 + rnd()) * s, z + (rnd() - 0.5) * 2.4 * s, 0, 0, 0, cr), color: g });
+    trunks.push({ geo: trunk, matrix: M(x, y + 2.3 * s, z, 0, rnd() * 6, (rnd() - 0.5) * 0.1, s), color: (v) => _c.copy(dark).lerp(brown, v.y / 5 + 0.5) });
+    const set = i % 3 === 1 ? pinks : greens;
+    const [lo, hi] = set[Math.floor(rnd() * set.length)].map((h) => new THREE.Color(h));
+    const cy = 7 * s, R = 2.9 * s, n = 9;
+    for (let k = 0; k < n; k++) {
+      // lumps spread evenly round a flattened ball, plus one in the middle
+      const u = k === 0 ? 0 : 1 - (2 * (k - 0.5)) / (n - 1), q = Math.sqrt(Math.max(0, 1 - u * u)), th = k * 2.4 + i;
+      const ox = k ? Math.cos(th) * q * R * 0.8 : 0, oy = k ? u * R * 0.66 : 0, oz = k ? Math.sin(th) * q * R * 0.8 : 0;
+      const cr = (k ? 1.5 + rnd() * 0.55 : 2.6) * s;
+      crowns.push({
+        geo: LEAF, matrix: M(x + ox, y + cy + oy, z + oz, rnd() * 6, rnd() * 6, 0, cr),
+        color: lo.clone().lerp(hi, THREE.MathUtils.clamp(0.5 + (oy / R) * 0.75 + (rnd() - 0.5) * 0.2, 0, 1)),
+      });
     }
   }
   trunk.dispose();
-  return new THREE.Mesh(mergeColored(parts), new THREE.MeshLambertMaterial({ vertexColors: true }));
+  const g = new THREE.Group();
+  g.add(new THREE.Mesh(mergeColored(trunks), gardenMat({}, { self: 0.05, snow: 0.3 })));
+  g.add(new THREE.Mesh(mergeColored(crowns), gardenMat({}, { trans: 0.45, self: 0.06, snow: 0.95, leafy: true })));
+  return g;
+}
+
+// Soft dark patches that sit things on the ground.
+function makeContactShadows(list) {
+  const geo = new THREE.PlaneGeometry(2, 2).rotateX(-Math.PI / 2);
+  const mesh = new THREE.InstancedMesh(geo, new THREE.MeshBasicMaterial({ map: GLOW, color: '#1f4a35', transparent: true, opacity: 0.55, depthWrite: false }), list.length);
+  list.forEach(([x, z, r], i) => mesh.setMatrixAt(i, M(x, groundHeight(x, z) + 0.05, z, 0, 0, 0, r, 1, r)));
+  mesh.frustumCulled = false;
+  return mesh;
 }
 
 function makeMushrooms(rnd) {
@@ -388,7 +461,9 @@ function makeMushrooms(rnd) {
     }
   }
   stem.dispose(); cap.dispose();
-  return new THREE.Mesh(mergeColored(parts), new THREE.MeshLambertMaterial({ vertexColors: true }));
+  const m = new THREE.Mesh(mergeColored(parts), gardenMat({}, { self: 0.1, glow: 0.35, snow: 0.8 }));
+  m.castShadow = true;
+  return m;
 }
 
 function makeClouds(rnd) {
@@ -422,17 +497,71 @@ function makeClouds(rnd) {
       color: pinkish,
     });
   }
-  const m = new THREE.Mesh(mergeColored(parts), new THREE.MeshLambertMaterial({ vertexColors: true, emissive: '#ffffff', emissiveIntensity: 0.35, fog: false }));
+  const m = new THREE.Mesh(mergeColored(parts), new THREE.MeshLambertMaterial({ vertexColors: true, emissive: '#ffffff', emissiveIntensity: 0.42, fog: false }));
   return m;
 }
 
-function makePond(rnd) {
+// Water that mirrors the sky, with rings from the frog, from rain, and ice in winter.
+function makeWater(sky) {
+  const rings = Array.from({ length: 6 }, () => new THREE.Vector3(0, 0, -99)); // x, z, start time
+  const mat = new THREE.ShaderMaterial({
+    transparent: true, fog: true,
+    uniforms: {
+      ...THREE.UniformsUtils.clone(THREE.UniformsLib.fog),
+      uTime: U.uTime, uIce: U.uSnow, top: sky.top, mid: sky.mid, horizon: sky.horizon,
+      uSun: { value: new THREE.Vector3(0, 1, 0) }, uSunCol: { value: new THREE.Color() }, uRain: { value: 0 },
+      uRings: { value: rings }, uCentre: { value: new THREE.Vector2(POND.x, POND.z) },
+    },
+    vertexShader: `varying vec3 vP;
+      #include <fog_pars_vertex>
+      void main(){ vP = (modelMatrix * vec4(position, 1.0)).xyz; vec4 mvPosition = viewMatrix * vec4(vP, 1.0);
+        gl_Position = projectionMatrix * mvPosition;
+        #include <fog_vertex>
+      }`,
+    fragmentShader: `uniform vec3 top, mid, horizon, uSun, uSunCol, uRings[6]; uniform vec2 uCentre; uniform float uTime, uRain, uIce; varying vec3 vP;
+      #include <common>
+      #include <fog_pars_fragment>
+      vec2 ring(vec2 p, vec2 c, float age, float life, float speed){
+        vec2 d = p - c; float r = length(d) + 1e-4;
+        float w = (r - age * speed) * 9.0;
+        return d / r * cos(w) * exp(-w * w * 0.09) * max(0.0, 1.0 - age / life) * step(0.0, age);
+      }
+      vec3 skyAt(float h){ vec3 c = mix(horizon, mid, smoothstep(0.0, 0.16, h)); return mix(c, top, smoothstep(0.12, 0.7, h)); }
+      void main(){
+        vec2 p = vP.xz;
+        vec2 n = vec2(sin(p.x * 2.3 + uTime * 1.1) + sin(p.y * 3.7 - uTime * 0.9 + p.x), cos(p.y * 2.6 + uTime) + sin(p.x * 3.1 + p.y * 1.7 - uTime * 1.3)) * 0.022;
+        for (int i = 0; i < 6; i++) n += ring(p, uRings[i].xy, uTime - uRings[i].z, 2.6, 1.25) * 0.4;
+        if (uRain > 0.01) for (int k = 0; k < 2; k++) {              // little rain rings, two layers of cells
+          vec2 q = p * 1.25 + float(k) * 3.7, cell = floor(q);
+          float h = rand(cell), life = 0.9, age = mod(uTime + h * 5.0, life + 0.5);
+          vec2 c = cell + 0.3 + 0.4 * vec2(rand(cell + 3.1 + floor((uTime + h * 5.0) / 1.4)), rand(cell + 7.7));
+          n += ring(q, c, age, life, 0.42) * 0.4 * uRain;
+        }
+        n *= 1.0 - uIce;
+        vec3 N = normalize(vec3(-n.x, 1.0, -n.y)), V = normalize(cameraPosition - vP), R = reflect(-V, N);
+        float f = 0.22 + 0.78 * pow(1.0 - saturate(dot(N, V)), 2.5);
+        float light = 0.35 + 0.65 * saturate(dot(mid, vec3(0.4)));    // water darkens with the sky
+        float edge = smoothstep(1.9, 3.2, length(p - uCentre));
+        vec3 deep = mix(vec3(0.05, 0.36, 0.62), vec3(0.22, 0.68, 0.78), edge) * light;
+        vec3 c = mix(deep, skyAt(max(0.02, R.y)), f);
+        c += uSunCol * pow(saturate(dot(R, uSun)), 260.0) * 1.2;
+        vec3 ice = mix(vec3(0.74, 0.87, 0.98), vec3(0.93, 0.97, 1.0), 0.5 + 0.5 * sin(p.x * 1.7 + sin(p.y * 2.9) * 1.4)) * light;
+        c = mix(c, mix(ice, skyAt(max(0.02, R.y)), f * 0.4), uIce);
+        gl_FragColor = vec4(c, 0.96);
+        #include <colorspace_fragment>
+        #include <fog_fragment>
+      }`,
+  });
+  const water = new THREE.Mesh(new THREE.CircleGeometry(POND.r + 0.3, 48).rotateX(-Math.PI / 2), mat);
+  water.userData.rings = rings;
+  return water;
+}
+
+function makePond(rnd, sky) {
   const g = new THREE.Group();
   const y = POND.level;
-  const water = new THREE.Mesh(
-    new THREE.CircleGeometry(POND.r + 0.3, 40).rotateX(-Math.PI / 2),
-    new THREE.MeshPhongMaterial({ color: '#7cc8f0', specular: '#ffffff', shininess: 90, transparent: true, opacity: 0.92 }),
-  );
+  const water = makeWater(sky);
+  g.userData.water = water;
   water.position.set(POND.x, y, POND.z);
   g.add(water);
   const parts = [];
@@ -455,11 +584,13 @@ function makePond(rnd) {
     parts.push({ geo: UNIT_SPHERE, matrix: M(x, gy + h / 2, z, lean, 0, lean, 0.04, h / 2, 0.04), color: reed });
     parts.push({ geo: UNIT_SPHERE, matrix: M(x + lean * h * 0.5, gy + h, z - lean * h * 0.5, lean, 0, lean, 0.08, 0.22, 0.08), color: top });
   }
-  g.add(new THREE.Mesh(mergeColored(parts), new THREE.MeshLambertMaterial({ vertexColors: true })));
+  const rim = new THREE.Mesh(mergeColored(parts), gardenMat({}, { self: 0.05, snow: 0.9 }));
+  rim.castShadow = rim.receiveShadow = true;
+  g.add(rim);
   // lily pads, where the frog sits
   POND.pads = [[-1.2, 0.5], [1.0, 1.0], [0.4, -1.3], [-0.5, -0.4]].map(([dx, dz]) => new THREE.Vector3(POND.x + dx, y + 0.03, POND.z + dz));
   const padGeo = new THREE.CircleGeometry(0.55, 20, 0.3, Math.PI * 2 - 0.6).rotateX(-Math.PI / 2);
-  const padMat = new THREE.MeshLambertMaterial({ color: '#5fbf55', side: THREE.DoubleSide });
+  const padMat = gardenMat({ vertexColors: false, color: '#6fce5c', side: THREE.DoubleSide }, { self: 0.08, snow: 0.5 });
   for (const p of POND.pads) {
     const pad = new THREE.Mesh(padGeo, padMat);
     pad.position.copy(p);
@@ -573,26 +704,36 @@ export class World {
     scene.background = this.horizon;
     scene.fog = new THREE.Fog(this.horizon, 35, 130);
 
-    scene.add(new THREE.HemisphereLight('#fff6fb', '#7fbf6a', 1.6));
-    const sun = new THREE.DirectionalLight('#fff3dc', 1.6);
-    sun.position.set(30, 60, 20);
-    scene.add(sun);
+    this.hemi = new THREE.HemisphereLight('#ffffff', '#ffffff', 1.6);
+    scene.add(this.hemi);
+    this.sun = new THREE.DirectionalLight('#ffffff', 1.6);
+    const cam = this.sun.shadow.camera;
+    cam.left = cam.bottom = -16; cam.right = cam.top = 16; cam.near = 10; cam.far = 130;
+    this.sun.shadow.mapSize.set(1024, 1024);
+    this.sun.shadow.radius = 5;
+    this.sun.shadow.bias = -0.0006;
+    this.sun.shadow.normalBias = 0.04;
+    this.sun.shadow.intensity = 0.62;
+    scene.add(this.sun, this.sun.target);
 
     this.sky = makeSky();
     scene.add(this.sky);
-    const sunGlow = new THREE.Sprite(new THREE.SpriteMaterial({ map: GLOW, color: '#fff7c2', fog: false, depthWrite: false, transparent: true }));
-    sunGlow.scale.setScalar(80);
+    const sunGlow = new THREE.Sprite(new THREE.SpriteMaterial({ map: GLOW, fog: false, depthWrite: false, transparent: true }));
+    sunGlow.renderOrder = -9;
     this.sunGlow = sunGlow;
     scene.add(sunGlow);
 
     scene.add(makeGround());
-    scene.add(makeGrass(rnd));
+    this.grass = makeGrass(rnd);
+    scene.add(this.grass);
     scene.add(makeTinyFlowers(rnd));
     scene.add(makeTrees(rnd));
     scene.add(makeMushrooms(rnd));
     this.clouds = makeClouds(rnd);
     scene.add(this.clouds);
-    this.pond = makePond(rnd);
+    this.pond = makePond(rnd, this.sky.material.uniforms);
+    this.water = this.pond.userData.water;
+    this.nextRing = 0;
     scene.add(this.pond);
 
     // Flowers: the first one sits straight ahead of the start, so success comes quickly.
@@ -617,11 +758,55 @@ export class World {
     // and that a few sunflowers stand about from the start
     for (const i of [3, 16]) if (this.flowers[i]) this.flowers[i].setSpec({ type: 'sunflower', colour: 'sunflower', seed: 100 + i });
 
+    scene.add(makeContactShadows(this.flowers.map((f) => [f.base.x, f.base.z, 1.5])));
+
     this.critters = [];
     const bcols = ['#ffb3d9', '#b9e3ff', '#fff0a0', '#d9c2ff', '#ff9ccc'];
     for (let i = 0; i < 6; i++) this.critters.push(new Butterfly(rnd, bcols[i % bcols.length]));
     for (let i = 0; i < 3; i++) this.critters.push(new Bee(rnd));
     for (const c of this.critters) scene.add(c.group);
+  }
+
+  // One enormous daisy, big enough to dance on.
+  addGiant(x, z) {
+    if (this.giant) return;
+    // the ordinary flowers right beside it step back so it has room
+    for (const f of this.flowers) {
+      const dx = f.base.x - x, dz = f.base.z - z, d = Math.hypot(dx, dz);
+      if (d < 6.5) { f.base.x = x + (dx / d) * 6.5; f.base.z = z + (dz / d) * 6.5; f.base.y = groundHeight(f.base.x, f.base.z) - 0.05; f.group.position.copy(f.base); }
+    }
+    this.giant = new Flower(x, z, { type: 'daisy', colour: 'pink', seed: 5 }, this.rnd, true);
+    this.flowers.push(this.giant);
+    this.scene.add(this.giant.group);
+  }
+
+  ripple(x, z) {
+    this.water.userData.rings[this.nextRing].set(x, z, U.uTime.value);
+    this.nextRing = (this.nextRing + 1) % 6;
+  }
+
+  // Dress the garden for the day: sky, light, fog and clouds.
+  dress(look, camPos, focus) {
+    const s = this.sky.material.uniforms;
+    s.top.value.copy(look.top); s.mid.value.copy(look.mid); s.horizon.value.copy(look.horizon);
+    this.horizon.copy(look.horizon);
+    this.scene.fog.color.copy(look.horizon);
+    this.scene.fog.near = look.fogNear; this.scene.fog.far = look.fogFar;
+    this.hemi.color.copy(look.sky); this.hemi.groundColor.copy(look.ground); this.hemi.intensity = look.hemi;
+    this.sun.color.copy(look.sunCol); this.sun.intensity = look.sun;
+    // shadows follow her, in whole steps so their edges don't shimmer
+    const step = 0.5;
+    this.sun.target.position.set(Math.round(focus.x / step) * step, 0, Math.round(focus.z / step) * step);
+    this.sun.position.copy(this.sun.target.position).addScaledVector(look.sunDir, 70);
+    this.sunGlow.material.color.copy(look.halo);
+    this.sunGlow.scale.setScalar(Math.max(0.001, look.haloSize));
+    this.sunGlow.position.copy(camPos).addScaledVector(look.sunDir, 260);
+    this.halos = look.halos; this.busy = look.critters;
+    this.clouds.material.color.copy(look.cloud);
+    this.clouds.material.emissive.copy(look.cloud);
+    this.clouds.material.emissiveIntensity = look.cloudLift;
+    const u = this.water.material.uniforms;
+    u.uSun.value.copy(look.sunDir); u.uSunCol.value.copy(look.sunCol); u.uRain.value = look.rain;
   }
 
   // After a party the garden regrows; now and then one flower comes back golden.
@@ -636,10 +821,14 @@ export class World {
   }
 
   update(t, dt, camPos, dance) {
+    U.uTime.value = t;
     this.sky.position.copy(camPos);
-    this.sunGlow.position.copy(camPos).add(new THREE.Vector3(120, 160, 80));
     this.clouds.rotation.y = t * 0.004;
-    for (const f of this.flowers) f.update(t, dt, dance);
-    for (const c of this.critters) c.update(t);
+    for (const f of this.flowers) f.update(t, dt, dance, this.halos);
+    for (const c of this.critters) {
+      c.update(t);
+      c.group.scale.setScalar(Math.max(0.001, this.busy)); // butterflies and bees stay home in rain, snow and at night
+      c.group.visible = this.busy > 0.05;
+    }
   }
 }

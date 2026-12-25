@@ -101,7 +101,8 @@ function wordTexture(colour) {
   g.lineWidth = 10;
   g.strokeStyle = colour.swatch === '#ffffff' ? '#e9d8ee' : colour.swatch;
   g.stroke();
-  if (colour.icon) {
+  if (colour.draw) colour.draw(g);
+  else if (colour.icon) {
     // a picture instead of a colour dot: bunny, frog, rainbow
     g.textAlign = 'center';
     g.textBaseline = 'middle';
@@ -116,9 +117,11 @@ function wordTexture(colour) {
   g.textAlign = 'left';
   g.textBaseline = 'middle';
   g.font = '700 70px ui-rounded, "Nunito", "Trebuchet MS", sans-serif';
+  if (g.measureText(colour.da).width > 270) g.font = `700 ${Math.floor(70 * 270 / g.measureText(colour.da).width)}px ui-rounded, "Nunito", "Trebuchet MS", sans-serif`;
   g.fillText(colour.da, 200, 98);
   g.font = '600 52px ui-rounded, "Nunito", "Trebuchet MS", sans-serif';
   g.fillStyle = '#9b6390';
+  if (g.measureText(colour.en).width > 264) g.font = `600 ${Math.floor(52 * 264 / g.measureText(colour.en).width)}px ui-rounded, "Nunito", "Trebuchet MS", sans-serif`;
   g.fillText(colour.en, 202, 170);
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
@@ -128,18 +131,20 @@ function wordTexture(colour) {
 
 export class Words {
   constructor(scene) { this.scene = scene; this.items = []; }
-  show(colour, at, size = 1) {
+  // along: a moving point (the ladybug) to travel with, so she never flies into the card
+  show(colour, at, size = 1, along = null) {
     const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: wordTexture(colour), transparent: true, depthTest: false, depthWrite: false, fog: false }));
     s.renderOrder = 20;
     s.position.copy(at);
     s.scale.set(1.1 * size, 0.55 * size, 1);
     this.scene.add(s);
-    this.items.push({ s, t: 0, y: at.y, rise: size });
+    this.items.push({ s, t: 0, y: at.y, rise: size, along, off: along ? at.clone().sub(along) : null });
   }
   update(dt) {
     for (const it of this.items) {
       it.t += dt;
       const k = it.t / 2.8;
+      if (it.along) { it.s.position.copy(it.along).add(it.off); it.y = it.s.position.y; }
       it.s.position.y = it.y + (0.5 + k * 0.8) * it.rise;
       it.s.material.opacity = k < 0.1 ? k * 10 : k > 0.75 ? Math.max(0, (1 - k) * 4) : 1;
     }

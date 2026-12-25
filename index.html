@@ -17,6 +17,9 @@
   h1 { margin: 4px 0 2px; font-size: clamp(30px, 6vw, 46px); color: var(--pink); letter-spacing: 0.5px; line-height: 1.05; }
   h1 small { display: block; font-size: 0.5em; color: #b0679b; font-weight: 600; margin-top: 4px; }
   .bug { width: 92px; height: 92px; margin: 0 auto 2px; display: block; animation: bob 2.4s ease-in-out infinite; }
+  .name { margin: 0 0 6px; font-size: 20px; font-weight: 700; color: #8d5a83; }
+  .name b { color: var(--pink); }
+  .name small { display: block; font-size: 14px; font-weight: 600; color: #b0679b; }
   @keyframes bob { 50% { transform: translateY(-6px) rotate(-4deg); } }
 
   #colours { display: flex; gap: 16px; justify-content: center; margin: 16px 0 18px; }
@@ -81,6 +84,7 @@
       <circle cx="31" cy="68" r="6" fill="#2b2433"/><circle cx="69" cy="68" r="6" fill="#2b2433"/>
       <circle cx="40" cy="84" r="5" fill="#2b2433"/><circle cx="60" cy="84" r="5" fill="#2b2433"/>
     </svg>
+    <p class="name">Hej! Jeg hedder <b>Marie-e-honey</b><small>Hi! My name is Marie-e-honey</small></p>
     <h1>LADYBUG GARDEN<small>Mariehønehaven</small></h1>
     <div id="colours" aria-label="Farve · Colour">
       <button data-c="pink" aria-label="lyserød · pink"></button>

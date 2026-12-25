@@ -205,7 +205,60 @@ export class Sfx {
     for (let i = 0; i < 10; i++) this.bell(hz(PENTA[i]), when + i * 0.07, 1.3, 0.1, i / 9 - 0.5);
   }
 
-  // Soft wind and the odd bird.
+  // Crow: a short, friendly "krah".
+  caw(when = 0) {
+    if (!this.ctx) return;
+    const ctx = this.ctx, t = this.now + when;
+    const o = ctx.createOscillator(), am = ctx.createOscillator(), ag = ctx.createGain();
+    const f = ctx.createBiquadFilter(), g = ctx.createGain();
+    o.type = 'sawtooth';
+    o.frequency.setValueAtTime(430, t); o.frequency.linearRampToValueAtTime(520, t + 0.07); o.frequency.linearRampToValueAtTime(360, t + 0.3);
+    f.type = 'bandpass'; f.frequency.value = 1250; f.Q.value = 1.6;
+    am.frequency.value = 62; ag.gain.value = 0.045; am.connect(ag).connect(g.gain); // a little gravel in the voice
+    g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(0.11, t + 0.03); g.gain.setValueAtTime(0.1, t + 0.18); g.gain.linearRampToValueAtTime(0, t + 0.32);
+    ag.gain.setValueAtTime(0.045, t + 0.2); ag.gain.linearRampToValueAtTime(0, t + 0.31);
+    o.connect(f).connect(g).connect(this.master);
+    o.start(t); am.start(t); o.stop(t + 0.33); am.stop(t + 0.33);
+  }
+
+  // Shooting star: a few high, quick bells falling away.
+  twinkle() {
+    for (let i = 0; i < 6; i++) this.bell(hz(PENTA[9 - i], 1046.5), i * 0.09, 0.9, 0.05, 0.5 - i * 0.2);
+  }
+
+  // The cloud whale: two long, low, friendly notes.
+  whale() {
+    if (!this.ctx) return;
+    const ctx = this.ctx;
+    [[0, 196, 294], [1.7, 262, 175]].forEach(([w, a, b]) => {
+      const t = this.now + w, o = ctx.createOscillator(), v = ctx.createOscillator(), vg = ctx.createGain(), g = ctx.createGain();
+      o.frequency.setValueAtTime(a, t); o.frequency.exponentialRampToValueAtTime(b, t + 1.3);
+      v.frequency.value = 5; vg.gain.value = 4; v.connect(vg).connect(o.frequency);
+      g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.16, t + 0.35); g.gain.exponentialRampToValueAtTime(0.0001, t + 1.7);
+      o.connect(g).connect(this.master); o.start(t); v.start(t); o.stop(t + 1.75); v.stop(t + 1.75);
+    });
+  }
+
+  // Which day it is decides what the garden sounds like. May be called before the sound has started.
+  setDay(day) {
+    this.day = day;
+    this.rainGain?.gain.setTargetAtTime(day === 'rain' ? 0.075 : 0, this.now, 1.5);
+  }
+
+  cricket() {
+    const ctx = this.ctx, f = 3900 + Math.random() * 700, pan = Math.random() * 1.6 - 0.8;
+    for (let i = 0; i < 3 + Math.floor(Math.random() * 3); i++) {
+      const t = this.now + i * 0.085, o = ctx.createOscillator(), g = ctx.createGain();
+      const p = ctx.createStereoPanner ? ctx.createStereoPanner() : null;
+      o.frequency.value = f;
+      g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(0.011, t + 0.012); g.gain.linearRampToValueAtTime(0, t + 0.05);
+      o.connect(g);
+      if (p) { p.pan.value = pan; g.connect(p).connect(this.master); } else g.connect(this.master);
+      o.start(t); o.stop(t + 0.06);
+    }
+  }
+
+  // Soft wind and the odd bird, crickets at night, rain on the leaves.
   ambience() {
     const ctx = this.ctx;
     const src = ctx.createBufferSource();
@@ -219,8 +272,16 @@ export class Sfx {
     lfo.connect(lg).connect(g.gain);
     src.connect(lp).connect(g).connect(this.master);
     src.start(); lfo.start();
+    const rs = ctx.createBufferSource(), rf = ctx.createBiquadFilter(), rl = ctx.createBiquadFilter();
+    rs.buffer = this.noise; rs.loop = true; rs.playbackRate.value = 0.83;
+    rf.type = 'highpass'; rf.frequency.value = 900; rl.type = 'lowpass'; rl.frequency.value = 5200;
+    this.rainGain = ctx.createGain(); this.rainGain.gain.value = 0;
+    rs.connect(rf).connect(rl).connect(this.rainGain).connect(this.master);
+    rs.start();
+    this.setDay(this.day);
     const chirp = () => {
-      if (this.ctx.state === 'running') {
+      if (this.ctx.state === 'running' && this.day === 'night') this.cricket();
+      else if (this.ctx.state === 'running' && this.day !== 'rain' && this.day !== 'snow') {
         const n = 2 + Math.floor(Math.random() * 3);
         const base = 2400 + Math.random() * 1400;
         const pan = Math.random() * 1.6 - 0.8;
@@ -239,7 +300,7 @@ export class Sfx {
           o.start(t); o.stop(t + 0.12);
         }
       }
-      setTimeout(chirp, 3000 + Math.random() * 6000);
+      setTimeout(chirp, (this.day === 'night' ? 700 : 3000) + Math.random() * (this.day === 'night' ? 1500 : 6000));
     };
     setTimeout(chirp, 2000);
   }

@@ -2,7 +2,7 @@
 
 A gentle 3D flying game for small children. Fly a ladybug between daisies, dahlias and sunflowers, land on a flower to hear its colour in Danish and English, and earn a spot for every new flower. Seven spots start a party, and the garden grows back in new colours. There is no losing, no timer and no score.
 
-Keep an eye out: a few friends live in the garden, and some things only happen now and then.
+The garden is different from day to day: sunshine, spring blossom, sunset, a night full of fireflies, rain or snow. Keep an eye out: a few friends live there (say hello to the crows), some visitors are rare, and some things only happen now and then.
 
 **Play:** https://technicallytechnicaldesign.github.io/LADYBUG_GARDEN/
 
@@ -16,6 +16,8 @@ Everything is drawn and every sound is made in code; the game works offline once
 ## Run locally
 
 Serve the folder over HTTP (ES modules do not load from `file://`), for example `python -m http.server`, and open `index.html`. The Cardboard mode needs HTTPS on a phone to read the motion sensor.
+
+To see a particular day, add `?day=` with `sunny`, `blossom`, `sunset`, `night`, `rain` or `snow` to the address, and `&guest=` with `balloon`, `whale`, `giant`, `snail` or `snowman` to invite somebody. The picture quality steps down by itself on slower devices.
 
 ## Licence
 

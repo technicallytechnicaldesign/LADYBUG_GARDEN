@@ -1,6 +1,7 @@
 // Little surprises: a bunny family hopping through, a frog in the pond, rainbows, golden flowers.
 import * as THREE from './vendor/three.module.js';
 import { groundHeight, POND } from './world.js';
+import { gardenMat } from './materials.js';
 import { mergeColored, M, clamp, easeInOut } from './util.js';
 
 const SPHERE = new THREE.SphereGeometry(1, 16, 12);
@@ -47,8 +48,15 @@ class Bunny {
       { geo: SPHERE, matrix: M(0.27, 0.12, -0.2, 0, 0, 0, 0.12, 0.1, 0.26), color: shade },       // back feet
       { geo: SPHERE, matrix: M(-0.27, 0.12, -0.2, 0, 0, 0, 0.12, 0.1, 0.26), color: shade },
     ]);
-    const mat = new THREE.MeshLambertMaterial({ vertexColors: true });
+    const mat = gardenMat({}, { self: 0.12, glow: 0.2 });
     this.body.add(new THREE.Mesh(body, mat));
+    // a scarf for snowy days
+    this.scarf = new THREE.Mesh(mergeColored([
+      { geo: new THREE.TorusGeometry(0.25, 0.075, 8, 22), matrix: M(0, 0.64, 0.27, 1.15, 0, 0, 1), color: new THREE.Color('#ff5fa8') },
+      { geo: SPHERE, matrix: M(0.13, 0.47, 0.5, -0.2, 0, 0.1, 0.07, 0.17, 0.035), color: new THREE.Color('#ff8fc6') },
+    ]), mat);
+    this.scarf.visible = false;
+    this.body.add(this.scarf);
     const earGeo = mergeColored([
       { geo: SPHERE, matrix: M(0, 0.3, 0, 0, 0, 0, 0.09, 0.32, 0.05), color: fur },
       { geo: SPHERE, matrix: M(0, 0.3, 0.03, 0, 0, 0, 0.055, 0.25, 0.03), color: pink },
@@ -61,6 +69,7 @@ class Bunny {
       this.body.add(pivot);
       this.ears.push([pivot, s]);
     }
+    this.group.traverse((o) => { if (o.isMesh) o.castShadow = true; });
     this.group.scale.setScalar(size);
     this.group.visible = false;
     this.state = 'away';
@@ -221,12 +230,21 @@ class Frog {
       { geo: SPHERE, matrix: M(0.16, 0.04, 0.24, 0, 0, 0, 0.07, 0.04, 0.09), color: leg },
       { geo: SPHERE, matrix: M(-0.16, 0.04, 0.24, 0, 0, 0, 0.07, 0.04, 0.09), color: leg },
     ]);
-    this.body = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ vertexColors: true }));
+    this.body = new THREE.Mesh(geo, gardenMat({}, { self: 0.1, glow: 0.2 }));
+    this.body.castShadow = true;
     this.group.add(this.body);
     this.throat = new THREE.Mesh(SPHERE, new THREE.MeshLambertMaterial({ color: '#d9f7b0' }));
     this.throat.position.set(0, 0.13, 0.26);
     this.throat.scale.setScalar(0.001);
     this.group.add(this.throat);
+    // when it rains he holds a leaf over his head
+    this.leaf = new THREE.Mesh(mergeColored([
+      { geo: SPHERE, matrix: M(0.3, 0.55, 0.05, 0, 0, -0.12, 0.022, 0.5, 0.022), color: new THREE.Color('#4c9c3f') },
+      { geo: new THREE.SphereGeometry(1, 20, 8, 0, Math.PI * 2, 0, Math.PI / 2), matrix: M(0.16, 0.92, 0.05, 0, 0, 0.12, 0.62, 0.2, 0.56), color: (v) => _c.set('#c4f27a').lerp(leg, Math.abs(Math.sin(Math.atan2(v.z, v.x) * 4)) * 0.45) },
+    ]), gardenMat({ side: THREE.DoubleSide }, { trans: 0.6, self: 0.1 }));
+    this.leaf.castShadow = true;
+    this.leaf.visible = false;
+    this.group.add(this.leaf);
     this.group.scale.setScalar(1.3);
     this.pad = 0;
     this.pos = POND.pads[0].clone();
@@ -364,6 +382,12 @@ export class Surprises {
     this.goldT = 0;
   }
 
+  // dress everybody for the weather
+  dress(day) {
+    for (const b of [this.bunny, ...this.babies]) b.scarf.visible = day === 'snow';
+    this.frog.leaf.visible = day === 'rain';
+  }
+
   after(sec, fn) { this.later.push({ at: this.playT + sec, fn }); }
 
   greet(word, at, size = 1.4) {
@@ -371,10 +395,16 @@ export class Surprises {
     this.fx.say(word);
   }
 
+  // The same for something up in the sky or all around: the card flies along above the ladybug.
+  greetAlong(word, lady) {
+    this.fx.words.show(word, _v.copy(lady).add(_a.set(0, 0.35, 0)), 0.9, lady);
+    this.fx.say(word);
+  }
+
   rainbow(rig, dir, lady) {
     this.rainbowArc.show(rig, dir);
     this.fx.sfx.magic(0.4);
-    this.after(1.6, () => this.greet(WORDS.rainbow, _v.copy(lady).add(new THREE.Vector3(0, 0.9, 0)), 1.1));
+    this.after(1.6, () => this.greetAlong(WORDS.rainbow, lady));
   }
 
   update(dt, t, S) {
@@ -415,6 +445,7 @@ export class Surprises {
     this.frog.update(dt, t, S.lady, {
       croak: (vol) => sfx.ribbit(vol),
       jump: (p) => {
+        this.world.ripple(p.x, p.z);
         sfx.ribbit(0.25);
         if (this.playT - this.frogWordAt > 20) {
           this.frogWordAt = this.playT;
@@ -422,7 +453,7 @@ export class Surprises {
           this.after(0.9, () => this.greet(WORDS.frog, this.frog.pos.clone().add(new THREE.Vector3(0, 1.4, 0))));
         }
       },
-      land: (p) => { sfx.splash(); sparkles.burst(_v.copy(p).add(new THREE.Vector3(0, 0.1, 0)), '#bfeaff', 30, 1.8); },
+      land: (p) => { sfx.splash(); this.world.ripple(p.x, p.z); sparkles.burst(_v.copy(p).add(new THREE.Vector3(0, 0.1, 0)), '#bfeaff', 30, 1.8); },
     });
 
     // rainbow now and then, all by itself

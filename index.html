@@ -40,6 +40,7 @@
   #cardboard { background: linear-gradient(#b593ff, #8a5ef0); box-shadow: 0 6px 0 rgba(0,0,0,0.12), 0 10px 24px rgba(138,94,240,0.35); }
   .tip { font-size: 14px; color: #a06a93; margin: 14px 0 0; line-height: 1.4; }
 
+  @media (max-height: 520px) { #menu { padding: 8px; } #menu .card { max-width: 640px; padding: 8px 22px 12px; border-radius: 26px; } #menu .bug { display: none; } #menu .name { font-size: 17px; margin: 0 0 2px; } #menu h1 { font-size: 28px; margin: 0; } #menu h1 small, #menu .name small { display: inline; margin-left: 8px; } #colours { margin: 12px 0 14px; } #colours button { width: 52px; height: 52px; } .big button { font-size: 22px; padding: 10px 26px; } .tip { margin-top: 8px; font-size: 12px; } }
   #animals { position: absolute; z-index: 1; top: max(14px, env(safe-area-inset-top)); left: max(14px, env(safe-area-inset-left)); width: 58px; height: 58px; border-radius: 50%; background: rgba(255,252,246,.92); display: grid; place-items: center; font-size: 28px; text-decoration: none; box-shadow: 0 4px 12px rgba(0,0,0,.18); }
   #animals:focus-visible { outline: 4px solid #ffd23f; outline-offset: 3px; }
 
